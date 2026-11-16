@@ -22,7 +22,7 @@ from cachehop.attribute import Turn, Verdict, attribute
 from cachehop.diff import common_prefix
 from cachehop.prompt import Prompt, digest
 
-__all__ = ["SESSION_HEADERS", "Tracker", "session_key", "session_of"]
+__all__ = ["SESSION_HEADERS", "Tracker", "session_key", "session_matches", "session_of"]
 
 SESSION_HEADERS = ("x-cachehop-session", "x-session-id", "session_id", "x-claude-code-session-id", "conversation_id")
 _CLAUDE_CODE_SESSION = re.compile(r"session_([0-9a-fA-F-]{8,})")
@@ -31,6 +31,11 @@ _CLAUDE_CODE_SESSION = re.compile(r"session_([0-9a-fA-F-]{8,})")
 def session_key(source: str, value: str) -> str:
     """The stored form of a session id: its source and a hash, never the id itself."""
     return f"{source}:{digest(value)[:12]}"
+
+
+def session_matches(stored: str, query: str) -> bool:
+    """Does a stored session key belong to `query`, given either as the key itself or as the raw session id?"""
+    return stored == query or stored.endswith(":" + digest(query)[:12])
 
 
 def session_of(body: Mapping[str, Any], headers: Mapping[str, Any] | None = None) -> str:
