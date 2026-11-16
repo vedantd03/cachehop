@@ -19,6 +19,7 @@ When the body sent to the provider is unknown, nothing is recorded.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -143,10 +144,12 @@ class CachehopCallback(_Base):  # type: ignore[misc]
             self._warn(e)
 
     # ------------------------------------------------------------------------------ provider side
+    # The async callbacks parse and record in a worker thread: on a long prompt that is tens of milliseconds of work,
+    # which would otherwise hold LiteLLM's event loop while other requests wait.
     async def async_log_success_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
     ) -> None:
-        self._safely(self._record, kwargs, response_obj, start_time, None)
+        await asyncio.to_thread(self._safely, self._record, kwargs, response_obj, start_time, None)
 
     def log_success_event(self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any) -> None:
         self._safely(self._record, kwargs, response_obj, start_time, None)
@@ -154,7 +157,7 @@ class CachehopCallback(_Base):  # type: ignore[misc]
     async def async_log_failure_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
     ) -> None:
-        self._safely(self._record, kwargs, None, start_time, kwargs.get("exception"))
+        await asyncio.to_thread(self._safely, self._record, kwargs, None, start_time, kwargs.get("exception"))
 
     def log_failure_event(self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any) -> None:
         self._safely(self._record, kwargs, None, start_time, kwargs.get("exception"))

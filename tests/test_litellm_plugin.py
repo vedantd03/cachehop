@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from datetime import UTC, datetime
 from typing import Any
 
@@ -261,3 +262,17 @@ def test_shared_handler_uses_the_environment(tmp_path, monkeypatch):
 def test_provider_format_and_kind(provider, body, expected):
     fmt = provider_format(provider, body)
     assert (fmt, provider_kind(provider, fmt)) == expected
+
+
+def test_async_callbacks_record_off_the_event_loop(tmp_path, monkeypatch):
+    plugin = _plugin(tmp_path)
+    threads = []
+    monkeypatch.setattr(plugin, "_record", lambda *args: threads.append(threading.get_ident()))
+
+    async def run() -> int:
+        await plugin.async_log_success_event({}, None, START, None)
+        await plugin.async_log_failure_event({}, None, START, None)
+        return threading.get_ident()
+
+    loop_thread = asyncio.run(run())
+    assert len(threads) == 2 and loop_thread not in threads

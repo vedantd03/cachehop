@@ -38,7 +38,9 @@ ID_KEYS = frozenset({"id", "call_id", "tool_call_id", "tool_use_id", "toolUseId"
 MARKER_KEYS = frozenset({"cache_control", "cachePoint", "prompt_cache_breakpoint"})
 
 _ID_VALUE = re.compile(r"^(msg|fc|rs|call|toolu|chatcmpl|resp|ws|ctc|tooluse)_[A-Za-z0-9_-]{6,}$")
-_VOLATILE = re.compile(r"[A-Za-z0-9_+/=-]*\d[A-Za-z0-9_+/=-]*")
+# A token containing a digit. The lookbehind starts each match at a token's first character, which keeps the scan linear
+# on long words; without it the leading repetition backtracks through every suffix of every word.
+_VOLATILE = re.compile(r"(?<![A-Za-z0-9_+/=-])[A-Za-z_+/=-]*\d[A-Za-z0-9_+/=-]*")
 _TEXT_PART_TYPES = frozenset({"text", "input_text", "output_text"})
 
 

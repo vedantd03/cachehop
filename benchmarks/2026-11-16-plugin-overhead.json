@@ -1,0 +1,38 @@
+{
+  "cachehop": "0.1.0",
+  "date": "2026-11-16",
+  "python": "3.12.16",
+  "machine": "Darwin arm64",
+  "sizes": {
+    "2k": {
+      "prompt_tokens": 2021,
+      "rounds": 200,
+      "pre_call_ms": {
+        "median": 0.013,
+        "p95": 0.018,
+        "max": 0.022
+      },
+      "logging_ms": {
+        "median": 0.938,
+        "p95": 1.306,
+        "max": 1.829
+      },
+      "per_chunk_us": 1.01
+    },
+    "100k": {
+      "prompt_tokens": 98134,
+      "rounds": 20,
+      "pre_call_ms": {
+        "median": 0.42,
+        "p95": 0.443,
+        "max": 0.454
+      },
+      "logging_ms": {
+        "median": 30.445,
+        "p95": 31.084,
+        "max": 31.192
+      },
+      "per_chunk_us": 1.05
+    }
+  }
+}
