@@ -1,0 +1,396 @@
+"""cachehop as a LiteLLM callback: both sides of every call, recorded with no extra network hop.
+
+    # LiteLLM proxy config.yaml
+    litellm_settings:
+      callbacks: cachehop.litellm_plugin.handler      # ledger: $CACHEHOP_DB, default ./cachehop.db
+
+What one LiteLLM call gives the callback (LiteLLM 1.109.1):
+
+- the client's request: litellm_params.proxy_server_request (body, url, headers); in SDK use, the messages and tools
+  LiteLLM was called with;
+- what LiteLLM sends the provider: additional_args.complete_input_dict in the pre-call hook. At success time it is
+  empty for non-streamed /v1/messages calls to Anthropic and OpenAI, so it is snapshotted before the request goes out;
+- the provider's usage: original_response (the raw response) when not streamed, else LiteLLM's own usage;
+- the usage the client is sent: the post-call hooks. Streamed chunks pass through untouched, as they arrive.
+
+Recording never changes, delays or breaks a response: every hook is wrapped, and a failure is logged once and skipped.
+When the body sent to the provider is unknown, nothing is recorded.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from cachehop.attribute import Side, Turn
+from cachehop.formats import detect, parse
+from cachehop.ledger import Ledger
+from cachehop.tracker import session_of
+from cachehop.usage import Usage, parse_usage, sse_usage, usage_from_response
+
+__all__ = ["CALL_FORMAT", "ENGINES", "CachehopCallback", "provider_format", "provider_kind"]
+
+log = logging.getLogger("cachehop")
+
+try:  # LiteLLM is optional: the module imports without it (tests, offline use)
+    from litellm.integrations.custom_logger import CustomLogger as _Base  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - depends on the environment
+    _Base = object
+
+CALL_FORMAT = {
+    "anthropic_messages": "anthropic",
+    "aanthropic_messages": "anthropic",
+    "responses": "responses",
+    "aresponses": "responses",
+    "completion": "chat",
+    "acompletion": "chat",
+}
+ENGINES = frozenset({"hosted_vllm", "vllm", "ollama", "ollama_chat", "lm_studio", "llamafile", "openai_like", "sglang"})
+_OPENAI_COMPATIBLE = frozenset({"openai", "azure", "azure_ai", "openrouter", "deepseek", "groq"})
+_GEMINI = frozenset({"gemini", "vertex_ai", "vertex_ai_beta"})
+_STREAM_HEAD, _STREAM_TAIL = 16_000, 32_000
+
+
+def provider_format(provider: str, body: dict[str, Any], api_base: str = "") -> str:
+    """The wire format LiteLLM sent the provider: from the provider name first, the body's shape second."""
+    if "contents" in body:
+        return "gemini"
+    if "anthropic_version" in body or provider == "anthropic":
+        return "anthropic"
+    if provider == "bedrock":
+        return "converse" if ("inferenceConfig" in body or "toolConfig" in body or "messages" in body) else "anthropic"
+    if provider in _GEMINI:
+        return detect(body, api_base)
+    if "input" in body and "messages" not in body:
+        return "responses"  # LiteLLM sends Claude-format requests for OpenAI models to the Responses API
+    if provider in ENGINES or provider in _OPENAI_COMPATIBLE:
+        return "chat"
+    return detect(body, api_base)
+
+
+def provider_kind(provider: str, fmt: str) -> str:
+    if provider in ENGINES:
+        return "engine"
+    return {"anthropic": "anthropic", "converse": "bedrock", "gemini": "gemini"}.get(fmt, "openai")
+
+
+@dataclass(slots=True)
+class _Pending:
+    """The provider body of a call in flight, as LiteLLM was about to send it."""
+
+    since: float
+    provider: str
+    api_base: str
+    model: str
+    body: str
+    attempts: int
+
+
+class CachehopCallback(_Base):  # type: ignore[misc]
+    def __init__(
+        self,
+        db_path: str | None = None,
+        *,
+        gateway: str | None = None,
+        store_bodies: bool | None = None,
+        pending_ttl: float = 600.0,
+        max_pending: int = 10_000,
+    ) -> None:
+        if _Base is not object:
+            super().__init__()
+        if store_bodies is None:
+            store_bodies = os.environ.get("CACHEHOP_STORE_BODIES", "") == "1"
+        self.ledger = Ledger(db_path or os.environ.get("CACHEHOP_DB", "cachehop.db"), store_bodies=store_bodies)
+        self.gateway = gateway or _gateway_name()
+        self.pending_ttl = pending_ttl
+        self.max_pending = max_pending
+        self._pending: OrderedDict[str, _Pending] = OrderedDict()
+        self._lock = threading.Lock()
+        self._warned = False
+
+    # ------------------------------------------------------------------------------ before the request
+    def log_pre_api_call(self, model: Any, messages: Any, kwargs: dict[str, Any]) -> None:
+        """Called right before the provider request, with the body about to be sent. Kept cheap: one snapshot."""
+        try:
+            call_id = _call_id(kwargs)
+            additional = kwargs.get("additional_args") or {}
+            body = additional.get("complete_input_dict")
+            if not call_id or not body:
+                return
+            snapshot = body if isinstance(body, str) else json.dumps(body, default=str)
+            entry = _Pending(
+                since=time.monotonic(),
+                provider=str(kwargs.get("custom_llm_provider") or ""),
+                api_base=str(additional.get("api_base") or ""),
+                model=str(kwargs.get("model") or model or ""),
+                body=snapshot,
+                attempts=1,
+            )
+            with self._lock:
+                previous = self._pending.pop(call_id, None)
+                if previous is not None:  # a retry of the same call
+                    entry.attempts = previous.attempts + 1
+                self._evict()
+                self._pending[call_id] = entry
+        except Exception as e:  # recording must never break the gateway
+            self._warn(e)
+
+    # ------------------------------------------------------------------------------ provider side
+    async def async_log_success_event(
+        self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
+    ) -> None:
+        self._safely(self._record, kwargs, response_obj, start_time, None)
+
+    def log_success_event(self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any) -> None:
+        self._safely(self._record, kwargs, response_obj, start_time, None)
+
+    async def async_log_failure_event(
+        self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
+    ) -> None:
+        self._safely(self._record, kwargs, None, start_time, kwargs.get("exception"))
+
+    def log_failure_event(self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any) -> None:
+        self._safely(self._record, kwargs, None, start_time, kwargs.get("exception"))
+
+    def _record(self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, exception: Any) -> None:
+        client_fmt = CALL_FORMAT.get(str(kwargs.get("call_type")))
+        if client_fmt is None:
+            return  # embeddings, images, ...: not a prompt-cache call
+        call_id = _call_id(kwargs) or str(id(kwargs))
+        litellm_params = kwargs.get("litellm_params") or {}
+        request = litellm_params.get("proxy_server_request") or {}
+        client_body = request.get("body") if isinstance(request.get("body"), dict) else None
+        if client_body is None:  # SDK use, without the proxy
+            client_body = {"model": kwargs.get("model"), "messages": kwargs.get("messages") or []}
+            if kwargs.get("tools"):
+                client_body["tools"] = kwargs["tools"]
+
+        with self._lock:
+            pending = self._pending.pop(call_id, None)
+        provider = str(kwargs.get("custom_llm_provider") or litellm_params.get("custom_llm_provider") or "")
+        provider_body: dict[str, Any] | None = None
+        api_base = ""
+        if pending is not None:
+            provider_body = _loads(pending.body)
+            provider, api_base = pending.provider or provider, pending.api_base
+            if isinstance(provider_body, dict) and "model" not in provider_body:
+                provider_body["model"] = pending.model
+        else:
+            additional = kwargs.get("additional_args") or {}
+            provider_body = _loads(additional.get("complete_input_dict"))
+            api_base = str(additional.get("api_base") or "")
+            if isinstance(provider_body, dict) and provider_body and "model" not in provider_body:
+                provider_body["model"] = str(kwargs.get("model") or "")
+        if not isinstance(provider_body, dict) or not provider_body:
+            if exception is None:
+                return  # no view of what the provider received: say nothing rather than guess
+            provider_body = None
+
+        side: Side | None = None
+        kind = ""
+        if provider_body is not None:
+            fmt = provider_format(provider, provider_body, api_base)
+            kind = provider_kind(provider, fmt)
+            usage = None if exception is not None else _provider_usage(kwargs, response_obj, fmt)
+            side = Side(parse(provider_body, fmt, path=api_base, engine=kind == "engine"), usage)
+
+        status: int | None = 200
+        error = ""
+        if exception is not None:
+            raw_status = getattr(exception, "status_code", None)
+            status = raw_status if isinstance(raw_status, int) else None  # None: no HTTP answer (timeout, refused)
+            error = type(exception).__name__  # the type only: error messages can echo request content
+        turn = Turn(
+            id=call_id,
+            t=start_time.timestamp() if hasattr(start_time, "timestamp") else time.time(),
+            client=Side(parse(client_body, client_fmt, path=request.get("url"))),
+            provider=side,
+            provider_kind=kind,
+            gateway=self.gateway,
+            session=session_of(client_body, request.get("headers") or {}),
+            status=status,
+            error=error,
+        )
+        self.ledger.record(turn, attempts=pending.attempts if pending else 1)
+        self.ledger.record_bodies(call_id, {"client": client_body, "provider": provider_body})
+
+    # ------------------------------------------------------------------------------ what the client is sent
+    async def async_post_call_success_hook(self, data: Any, user_api_key_dict: Any, response: Any) -> Any:
+        try:
+            call_id = str((data or {}).get("litellm_call_id") or "")
+            fmt = CALL_FORMAT.get(str((data or {}).get("call_type") or "")) or _request_format(data)
+            body = _as_dict(response)
+            if call_id and isinstance(body, dict):
+                self.ledger.record_client_usage(call_id, usage_from_response(fmt, body))
+        except Exception as e:
+            self._warn(e)
+        return response
+
+    async def async_post_call_streaming_iterator_hook(
+        self, user_api_key_dict: Any, response: AsyncIterator[Any], request_data: Any
+    ) -> AsyncIterator[Any]:
+        """Passes every chunk through unchanged and immediately; reads usage from the stream's head and tail."""
+        call_id = str((request_data or {}).get("litellm_call_id") or "")
+        fmt = _request_format(request_data)
+        collector = _StreamUsage(fmt)
+        async for chunk in response:
+            yield chunk
+            try:
+                collector.add(chunk)
+            except Exception as e:  # a chunk we cannot read is skipped, never the stream
+                self._warn(e)
+        try:
+            usage = collector.usage()
+            if call_id and usage is not None:
+                self.ledger.record_client_usage(call_id, usage)
+        except Exception as e:
+            self._warn(e)
+
+    # ------------------------------------------------------------------------------ housekeeping
+    def _evict(self) -> None:
+        """Drop bodies whose call never completed, oldest first, and make room for one more."""
+        horizon = time.monotonic() - self.pending_ttl
+        while self._pending:
+            oldest = next(iter(self._pending.values()))
+            if oldest.since >= horizon and len(self._pending) < self.max_pending:
+                break
+            self._pending.popitem(last=False)
+
+    def _safely(self, fn: Callable[..., None], *args: Any) -> None:
+        try:
+            fn(*args)
+        except Exception as e:  # recording must never break the gateway
+            self._warn(e)
+
+    def _warn(self, e: Exception) -> None:
+        if not self._warned:
+            self._warned = True
+            log.warning("cachehop: recording failed once and is skipped from now on silently: %r", e)
+
+
+class _StreamUsage:
+    """Usage from a stream: chunk objects carry it on their last chunk; byte streams carry it in server-sent events,
+    at the start (Anthropic message_start) and at the end, so the head and the tail are kept."""
+
+    def __init__(self, fmt: str) -> None:
+        self.fmt = fmt
+        self.head = ""
+        self.tail = ""
+        self.last: dict[str, Any] | None = None
+
+    def add(self, chunk: Any) -> None:
+        if isinstance(chunk, (bytes, bytearray)):
+            chunk = chunk.decode("utf-8", "ignore")
+        if isinstance(chunk, str):
+            if len(self.head) < _STREAM_HEAD:
+                self.head += chunk[: _STREAM_HEAD - len(self.head)]
+            self.tail = (self.tail + chunk)[-_STREAM_TAIL:]
+            return
+        if _field(chunk, "usage") is None and _field(_field(chunk, "response"), "usage") is None:
+            return  # most chunks carry no usage; only those that do are converted
+        data = _as_dict(chunk)
+        if isinstance(data, dict):
+            self.last = data
+
+    def usage(self) -> Usage | None:
+        if self.last is not None:
+            return usage_from_response(self.fmt, self.last) or parse_usage("chat", _as_dict(self.last.get("usage")))
+        if self.tail:
+            text = self.tail if self.head in self.tail else self.head + "\n" + self.tail
+            return sse_usage(self.fmt, text)
+        return None
+
+
+# ---------------------------------------------------------------------------------------------- helpers
+def _call_id(kwargs: dict[str, Any]) -> str:
+    return str(kwargs.get("litellm_call_id") or (kwargs.get("litellm_params") or {}).get("litellm_call_id") or "")
+
+
+def _provider_usage(kwargs: dict[str, Any], response_obj: Any, fmt: str) -> Usage | None:
+    raw = _loads(kwargs.get("original_response"))
+    if isinstance(raw, dict):
+        usage = usage_from_response(fmt, raw)
+        if usage is not None:
+            return usage
+    # streamed: LiteLLM's own usage for the call, OpenAI-shaped with cache fields
+    reported = response_obj.get("usage") if isinstance(response_obj, dict) else getattr(response_obj, "usage", None)
+    data = _as_dict(reported)
+    if not isinstance(data, dict):
+        return None
+    if "prompt_tokens" in data:
+        shape = "chat"
+    elif "cache_read_input_tokens" in data or fmt == "anthropic":
+        shape = "anthropic"
+    elif "input_tokens_details" in data:
+        shape = "responses"
+    else:
+        shape = fmt
+    return parse_usage(shape, data)
+
+
+def _field(obj: Any, name: str) -> Any:
+    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+
+def _request_format(data: Any) -> str:
+    d = data or {}
+    url = str((d.get("proxy_server_request") or {}).get("url") or "")
+    if "/messages" in url or "anthropic_version" in d:
+        return "anthropic"
+    if "/responses" in url or ("input" in d and "messages" not in d):
+        return "responses"
+    return "chat"
+
+
+def _loads(value: Any) -> Any:
+    if isinstance(value, (dict, list)) or value is None:
+        return value
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_dict(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return obj
+    for method in ("model_dump", "dict", "json"):
+        fn = getattr(obj, method, None)
+        if not callable(fn):
+            continue
+        try:
+            data = fn()
+        except Exception:  # foreign objects: never let recording break a call
+            data = None
+        if data is not None:
+            return data if isinstance(data, dict) else _loads(data)
+    return None
+
+
+def _gateway_name() -> str:
+    try:
+        from importlib.metadata import version
+
+        return f"litellm-{version('litellm')}"
+    except Exception:
+        return "litellm"
+
+
+_handler: CachehopCallback | None = None
+
+
+def __getattr__(name: str) -> Any:
+    """`cachehop.litellm_plugin.handler`: one shared instance, created on first use (LiteLLM config.yaml)."""
+    global _handler
+    if name == "handler":
+        if _handler is None:
+            _handler = CachehopCallback()
+        return _handler
+    raise AttributeError(name)

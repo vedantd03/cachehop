@@ -1,0 +1,263 @@
+"""The LiteLLM plugin, driven by kwargs shaped like LiteLLM 1.109.1's, without LiteLLM installed."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from cachehop import litellm_plugin
+from cachehop.litellm_plugin import CachehopCallback, provider_format, provider_kind
+from cachehop.tracker import Tracker
+from tests.builders import A1, U1, U2, anthropic_body, chat_body
+
+START = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
+
+
+def _kwargs(
+    call_id: str,
+    client_body: dict[str, Any],
+    provider_body: Any,
+    *,
+    call_type: str = "acompletion",
+    url: str = "http://gw/v1/chat/completions",
+    provider: str = "anthropic",
+    usage: dict | None = None,
+    headers: dict | None = None,
+) -> dict[str, Any]:
+    return {
+        "litellm_call_id": call_id,
+        "call_type": call_type,
+        "custom_llm_provider": provider,
+        "model": "claude-sonnet-5-5",
+        "litellm_params": {"proxy_server_request": {"body": client_body, "url": url, "headers": headers or {}}},
+        "additional_args": {"complete_input_dict": provider_body, "api_base": "https://api.example/v1/messages"},
+        "original_response": json.dumps({"usage": usage}) if usage else None,
+    }
+
+
+def _plugin(tmp_path, **kw) -> CachehopCallback:
+    return CachehopCallback(str(tmp_path / "ledger.db"), gateway="litellm-test", **kw)
+
+
+def _call(
+    plugin: CachehopCallback,
+    call_id: str,
+    messages: list[dict],
+    usage: dict,
+    *,
+    at: float = 0.0,
+    empty_at_success: bool = True,
+) -> None:
+    """One non-streamed Chat -> Anthropic call: pre-call hook, then the success callback."""
+    kwargs = _kwargs(call_id, chat_body(messages), anthropic_body(messages), usage=usage)
+    plugin.log_pre_api_call("claude-sonnet-5-5", messages, kwargs)
+    if empty_at_success:  # what LiteLLM 1.109.1 passes the success callback on /v1/messages routes
+        kwargs["additional_args"] = {"complete_input_dict": {}}
+    start = START.timestamp() + at
+    asyncio.run(plugin.async_log_success_event(kwargs, None, datetime.fromtimestamp(start, UTC), None))
+
+
+def _verdicts(plugin: CachehopCallback) -> list[str]:
+    tracker = Tracker()
+    return [tracker.add(t).cause for t in plugin.ledger.turns()]
+
+
+def test_records_both_sides_when_the_success_body_is_empty(tmp_path):
+    """An empty provider body at success time must not produce a false gateway_dropped_markers."""
+    plugin = _plugin(tmp_path)
+    _call(plugin, "c1", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
+    _call(plugin, "c2", [U1, A1, U2], {"input_tokens": 30, "cache_read_input_tokens": 900}, at=5)
+    turns = plugin.ledger.turns()
+    assert [t.gateway for t in turns] == ["litellm-test"] * 2
+    assert turns[0].provider is not None and turns[0].provider.prompt.markers == 1
+    assert _verdicts(plugin) == ["first_turn", "hit"]
+
+
+def test_snapshot_survives_litellm_clearing_the_body(tmp_path):
+    plugin = _plugin(tmp_path)
+    body = anthropic_body([U1])
+    kwargs = _kwargs("c1", chat_body([U1]), body, usage={"input_tokens": 10, "cache_creation_input_tokens": 900})
+    plugin.log_pre_api_call("m", [], kwargs)
+    body.clear()
+    plugin.log_success_event(kwargs, None, START, None)
+    provider = plugin.ledger.turns()[0].provider
+    assert provider is not None and provider.prompt.fmt == "anthropic" and provider.prompt.model == "claude-sonnet-5-5"
+
+
+def test_body_sent_as_a_json_string(tmp_path):
+    plugin = _plugin(tmp_path)
+    kwargs = _kwargs("c1", chat_body([U1]), json.dumps(anthropic_body([U1])), usage={"input_tokens": 10})
+    plugin.log_pre_api_call("m", [], kwargs)
+    plugin.log_success_event(kwargs, None, START, None)
+    assert plugin.ledger.turns()[0].provider is not None
+
+
+def test_unknown_provider_body_records_nothing(tmp_path):
+    plugin = _plugin(tmp_path)
+    plugin.log_success_event(_kwargs("c1", chat_body([U1]), {}, usage={"input_tokens": 10}), None, START, None)
+    assert plugin.ledger.stats()["calls"] == 0
+
+
+def test_non_generation_calls_are_ignored(tmp_path):
+    plugin = _plugin(tmp_path)
+    kwargs = _kwargs("e1", {"input": "x"}, {"input": "x"}, call_type="aembedding")
+    plugin.log_pre_api_call("m", [], kwargs)
+    plugin.log_success_event(kwargs, None, START, None)
+    assert plugin.ledger.stats()["calls"] == 0
+
+
+class _ProviderError(Exception):
+    status_code = 529
+
+
+def test_failures_and_retries_are_recorded(tmp_path):
+    plugin = _plugin(tmp_path)
+    _call(plugin, "c1", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
+    kwargs = _kwargs("c2", chat_body([U1, A1, U2]), anthropic_body([U1, A1, U2]))
+    plugin.log_pre_api_call("m", [], kwargs)
+    plugin.log_pre_api_call("m", [], kwargs)  # LiteLLM retried the request
+    kwargs["exception"] = _ProviderError("overloaded")
+    asyncio.run(plugin.async_log_failure_event(kwargs, None, START, None))
+    plugin.log_pre_api_call("m", [], _kwargs("c3", chat_body([U1, A1, U2]), anthropic_body([U1, A1, U2])))
+    plugin.log_failure_event(
+        {**_kwargs("c3", chat_body([U1, A1, U2]), {}), "exception": TimeoutError()}, None, START, None
+    )
+    turns = plugin.ledger.turns()
+    assert [(t.status, t.error) for t in turns] == [(200, ""), (529, "_ProviderError"), (None, "TimeoutError")]
+    attempts = plugin.ledger._db.execute("SELECT attempts FROM calls WHERE call_id = 'c2'").fetchone()[0]
+    assert attempts == 2
+    assert _verdicts(plugin) == ["first_turn", "provider_error", "provider_error"]
+
+
+def test_client_usage_before_or_after_the_success_event(tmp_path):
+    plugin = _plugin(tmp_path)
+    told = {"usage": {"prompt_tokens": 2000, "prompt_tokens_details": {"cached_tokens": 900}}}
+    asyncio.run(plugin.async_post_call_success_hook({"litellm_call_id": "c1", "call_type": "acompletion"}, None, told))
+    _call(plugin, "c1", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
+    _call(plugin, "c2", [U1, A1, U2], {"input_tokens": 30, "cache_read_input_tokens": 900}, at=5)
+    response = asyncio.run(plugin.async_post_call_success_hook({"litellm_call_id": "c2"}, None, told))
+    assert response is told
+    turns = plugin.ledger.turns()
+    assert [t.client.usage.total if t.client.usage else None for t in turns] == [2000, 2000]
+    tracker = Tracker()
+    flags = [[f["flag"] for f in tracker.add(t).flags] for t in turns]
+    assert "double_count" in flags[0] or "client_view_differs" in flags[0]
+
+
+async def _stream(chunks: list[Any]):
+    for chunk in chunks:
+        yield chunk
+
+
+def _drain(plugin: CachehopCallback, chunks: list[Any], request: dict) -> list[Any]:
+    async def run() -> list[Any]:
+        return [c async for c in plugin.async_post_call_streaming_iterator_hook(None, _stream(chunks), request)]
+
+    return asyncio.run(run())
+
+
+def test_streamed_bytes_pass_through_and_usage_is_read_from_head_and_tail(tmp_path):
+    """Anthropic reports input usage in message_start, at the head of a stream that can be long."""
+    plugin = _plugin(tmp_path)
+    _call(plugin, "s1", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
+    start = {"type": "message_start", "message": {"usage": {"input_tokens": 10, "cache_creation_input_tokens": 900}}}
+    delta = {"type": "content_block_delta", "delta": {"text": "x" * 500}}
+    chunks = [f"data: {json.dumps(start)}\n\n".encode()]
+    chunks += [f"data: {json.dumps(delta)}\n\n".encode() for _ in range(200)]  # ~110 KB, longer than the tail
+    chunks += [b'data: {"type": "message_delta", "usage": {"output_tokens": 7}}\n\n']
+    request = {"litellm_call_id": "s1", "proxy_server_request": {"url": "http://gw/v1/messages"}}
+    assert _drain(plugin, chunks, request) == chunks
+    usage = plugin.ledger.turns()[0].client.usage
+    assert usage is not None and usage.total == 910
+
+
+class _Chunk:
+    def __init__(self, usage: dict | None):
+        self.usage = usage
+
+    def model_dump(self) -> dict:
+        return {"usage": self.usage}
+
+
+def test_streamed_chunk_objects(tmp_path):
+    plugin = _plugin(tmp_path)
+    _call(plugin, "s2", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
+    chunks = [_Chunk(None), _Chunk({"prompt_tokens": 910, "prompt_tokens_details": {"cached_tokens": 0}})]
+    assert _drain(plugin, chunks, {"litellm_call_id": "s2"}) == chunks
+    assert plugin.ledger.turns()[0].client.usage.total == 910  # type: ignore[union-attr]
+
+
+def test_streamed_provider_usage_comes_from_litellm(tmp_path):
+    plugin = _plugin(tmp_path)
+    kwargs = _kwargs("c1", chat_body([U1]), anthropic_body([U1]))
+    kwargs["original_response"] = "<litellm stream iterator object>"
+    plugin.log_pre_api_call("m", [], kwargs)
+    response = {"usage": {"prompt_tokens": 910, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 900}}
+    plugin.log_success_event(kwargs, response, START, None)
+    usage = plugin.ledger.turns()[0].provider.usage  # type: ignore[union-attr]
+    assert usage is not None and (usage.total, usage.write) == (910, 900)
+
+
+def test_sdk_use_without_the_proxy(tmp_path):
+    plugin = _plugin(tmp_path)
+    kwargs = _kwargs("c1", {}, anthropic_body([U1]), usage={"input_tokens": 10})
+    kwargs["litellm_params"] = {}
+    kwargs["messages"] = [{"role": "user", "content": "Fix calc.py"}]
+    kwargs["tools"] = [{"type": "function", "function": {"name": "read_file"}}]
+    plugin.log_pre_api_call("m", [], kwargs)
+    plugin.log_success_event(kwargs, None, START, None)
+    client = plugin.ledger.turns()[0].client.prompt
+    assert client.fmt == "chat" and client.section("tools")
+
+
+def test_pending_bodies_are_bounded_by_age_and_count(tmp_path):
+    plugin = _plugin(tmp_path, pending_ttl=0.0)
+    plugin.log_pre_api_call("m", [], _kwargs("old", chat_body([U1]), anthropic_body([U1])))
+    plugin.log_pre_api_call("m", [], _kwargs("new", chat_body([U1]), anthropic_body([U1])))
+    assert list(plugin._pending) == ["new"]
+    plugin = _plugin(tmp_path, max_pending=2)
+    for i in range(5):
+        plugin.log_pre_api_call("m", [], _kwargs(f"c{i}", chat_body([U1]), anthropic_body([U1])))
+    assert list(plugin._pending) == ["c3", "c4"]
+
+
+def test_a_failing_hook_never_raises(tmp_path, caplog):
+    plugin = _plugin(tmp_path)
+    plugin.ledger.close()
+    _call(plugin, "c1", [U1], {"input_tokens": 10})
+    _call(plugin, "c2", [U1], {"input_tokens": 10})
+    asyncio.run(plugin.async_post_call_success_hook({"litellm_call_id": "c1"}, None, {"usage": {"prompt_tokens": 1}}))
+    assert _drain(plugin, [b"data: x\n\n"], {"litellm_call_id": "c1"}) == [b"data: x\n\n"]
+    assert len([r for r in caplog.records if "recording failed" in r.message]) == 1
+
+
+def test_shared_handler_uses_the_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("CACHEHOP_DB", str(tmp_path / "env.db"))
+    monkeypatch.setattr(litellm_plugin, "_handler", None)
+    handler = litellm_plugin.handler
+    assert handler is litellm_plugin.handler
+    assert handler.ledger.path == str(tmp_path / "env.db")
+    with pytest.raises(AttributeError):
+        _ = litellm_plugin.no_such_thing
+
+
+@pytest.mark.parametrize(
+    ("provider", "body", "expected"),
+    [
+        ("anthropic", {"messages": []}, ("anthropic", "anthropic")),
+        ("bedrock", {"messages": [], "inferenceConfig": {}}, ("converse", "bedrock")),
+        ("bedrock", {"anthropic_version": "bedrock-2023-05-31", "messages": []}, ("anthropic", "anthropic")),
+        ("gemini", {"contents": []}, ("gemini", "gemini")),
+        ("openai", {"input": []}, ("responses", "openai")),
+        ("azure", {"messages": []}, ("chat", "openai")),
+        ("hosted_vllm", {"messages": []}, ("chat", "engine")),
+        ("custom", {"messages": [], "system": "s"}, ("anthropic", "anthropic")),
+    ],
+)
+def test_provider_format_and_kind(provider, body, expected):
+    fmt = provider_format(provider, body)
+    assert (fmt, provider_kind(provider, fmt)) == expected

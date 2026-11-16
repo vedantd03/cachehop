@@ -6,7 +6,7 @@ Output: one verdict per turn: where, cause, evidence, and the tokens the miss co
 
 The rules run in order and the first that applies decides:
 
-     1. the provider answered with an error                     -> error / provider_error
+     1. the provider answered with an error, or not at all      -> error / provider_error
      2. no previous turn                                        -> first / first_turn
      3. the provider read what it could                         -> none / hit
      4. a provider that caches only on request got no marker    -> gateway_dropped_markers (the client sent some)
@@ -123,7 +123,7 @@ def attribute(prev: Turn | None, cur: Turn) -> Verdict:
         provider.prompt.est_tokens,
         body_holds_prompt=provider.prompt.holds_whole_prompt,
     )
-    if cur.status is not None and cur.status >= 400:
+    if _failed(cur):
         return _error(cur, provider.prompt, kind, flags)
     if prev is None:
         read = usage.read if usage else None
@@ -394,8 +394,16 @@ _RULES: tuple[Callable[[_Context], Verdict | None], ...] = (
 
 
 # ---------------------------------------------------------------------------------------------- helpers
+def _failed(turn: Turn) -> bool:
+    """An error status, or no HTTP answer at all (a timeout, a refused connection)."""
+    return (turn.status is not None and turn.status >= 400) or (turn.status is None and bool(turn.error))
+
+
 def _error(cur: Turn, prompt: Prompt, kind: str, flags: list[Flag]) -> Verdict:
-    evidence = f"HTTP {cur.status}" + (f": {cur.error[:160]}" if cur.error else "")
+    if cur.status is None:
+        evidence = f"no response from the provider ({cur.error[:160]})"
+    else:
+        evidence = f"HTTP {cur.status}" + (f": {cur.error[:160]}" if cur.error else "")
     if kind in ("anthropic", "bedrock") and prompt.markers > ANTHROPIC_MAX_BREAKPOINTS:
         evidence += (
             f"; the request carried {prompt.markers} cache markers and the provider accepts "
