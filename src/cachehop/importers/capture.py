@@ -6,7 +6,8 @@ The capture format is JSON Lines, one call per line (see docs/CAPTURE_FORMAT.md)
      "client":   {"path": "/v1/chat/completions", "body": {...}, "headers": {...}, "usage": {...}},
      "provider": {"path": "/v1/messages", "body": {...}, "usage": {...}, "status": 200}}
 
-Each side's usage is given in that side's own wire format, either as `usage` or inside `response` (a response body or
+A side may name the `model` that served it when its body and path name another (a router rewrote it). Each side's
+usage is given in that side's own wire format, either as `usage` or inside `response` (a response body or
 its server-sent events). Headers are read for the session id only and are never kept.
 
 Two separate logs, one per side, can be paired line by line with `load_pairs`.
@@ -79,9 +80,10 @@ def _attach_provider(turn: Turn, provider: Mapping[str, Any], kind: str) -> None
     fmt = provider.get("fmt") or detect(body, provider.get("path"))
     usage = _usage(fmt, provider)
     simulated = bool(provider.get("simulated_usage"))
-    turn.provider = Side(
-        parse(body, fmt, path=provider.get("path"), engine=kind == "engine"), None if simulated else usage
-    )
+    prompt = parse(body, fmt, path=provider.get("path"), engine=kind == "engine")
+    if provider.get("model"):  # the model that served, when the body and path name another
+        prompt.model = str(provider["model"])
+    turn.provider = Side(prompt, None if simulated else usage)
     turn.integrity_usage = usage if simulated else None
     status = provider.get("status")
     turn.status = int(status) if status is not None else None

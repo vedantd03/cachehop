@@ -1,0 +1,699 @@
+{
+  "agentgateway-1.7.0__ant2openai__convo-plain__n": {
+    "meta": {"translator": "agentgateway-1.7.0", "route": "ant2openai", "fmt": "anthropic", "upstream": "chat", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_regenerated_ids", "flags": []},
+      {"where": "gateway", "cause": "gateway_regenerated_ids", "flags": []},
+      {"where": "gateway", "cause": "gateway_regenerated_ids", "flags": []}
+    ]
+  },
+  "agentgateway-1.7.0__chat2anthropic__convo-plain__n": {
+    "meta": {"translator": "agentgateway-1.7.0", "route": "chat2anthropic", "fmt": "chat", "upstream": "anthropic", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []}
+    ]
+  },
+  "agentgateway-1.7.0__chat2gemini__convo-latesys__n": {
+    "meta": {"translator": "agentgateway-1.7.0", "route": "chat2gemini", "fmt": "chat", "upstream": "gemini", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "bifrost-2.5.1__ant2openai__convo-plain__n": {
+    "meta": {"translator": "bifrost-2.5.1", "route": "ant2openai", "fmt": "anthropic", "upstream": "chat", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_regenerated_ids", "flags": []},
+      {"where": "gateway", "cause": "gateway_regenerated_ids", "flags": []},
+      {"where": "gateway", "cause": "gateway_regenerated_ids", "flags": []}
+    ]
+  },
+  "ccr-3.1.3__chat2anthropic__convo-plain__n": {
+    "meta": {"translator": "ccr-3.1.3", "route": "chat2anthropic", "fmt": "chat", "upstream": "anthropic", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["undercount"]},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": ["undercount"]},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": ["undercount"]},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": ["undercount"]},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": ["undercount"]}
+    ]
+  },
+  "ccr-3.1.3__chat2gemini__convo-latesys__n": {
+    "meta": {"translator": "ccr-3.1.3", "route": "chat2gemini", "fmt": "chat", "upstream": "gemini", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_rerendered_message", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "ccr-3.1.3__chat2gemini__convo-plain__n": {
+    "meta": {"translator": "ccr-3.1.3", "route": "chat2gemini", "fmt": "chat", "upstream": "gemini", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_rerendered_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "ccr-3.1.3__chat2openai__convo-latesys__n": {
+    "meta": {"translator": "ccr-3.1.3", "route": "chat2openai", "fmt": "chat", "upstream": "responses", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_rerendered_message", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "ccr-3.1.3__chat2openai__convo-plain__n": {
+    "meta": {"translator": "ccr-3.1.3", "route": "chat2openai", "fmt": "chat", "upstream": "responses", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_rerendered_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "ccr-3.1.3__resp2anthropic__convo-plain__n": {
+    "meta": {"translator": "ccr-3.1.3", "route": "resp2anthropic", "fmt": "responses", "upstream": "anthropic", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["undercount"]},
+      {"where": "client", "cause": "client_no_markers", "flags": ["undercount"]},
+      {"where": "client", "cause": "client_no_markers", "flags": ["undercount"]},
+      {"where": "client", "cause": "client_no_markers", "flags": ["undercount"]},
+      {"where": "client", "cause": "client_no_markers", "flags": ["undercount"]}
+    ]
+  },
+  "ccr-3.1.3__resp2vllm__convo-latesys__n": {
+    "meta": {"translator": "ccr-3.1.3", "route": "resp2vllm", "fmt": "responses", "upstream": "chat", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.102.1__ant2bedrockconv__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.102.1", "route": "ant2bedrockconv", "fmt": "anthropic", "upstream": "bedrock", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.102.1__ant2gemini__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.102.1", "route": "ant2gemini", "fmt": "anthropic", "upstream": "gemini", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.102.1__chat2anthropic__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.102.1", "route": "chat2anthropic", "fmt": "chat", "upstream": "anthropic", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.102.1__chat2bedrock__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.102.1", "route": "chat2bedrock", "fmt": "chat", "upstream": "bedrock", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.102.1__chat2bedrockconv__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.102.1", "route": "chat2bedrockconv", "fmt": "chat", "upstream": "bedrock", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.102.1__chat2gemini__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.102.1", "route": "chat2gemini", "fmt": "chat", "upstream": "gemini", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "gateway", "cause": "gateway_rerendered_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.102.1__chat2gemini__convo-plain__n": {
+    "meta": {"translator": "litellm-1.102.1", "route": "chat2gemini", "fmt": "chat", "upstream": "gemini", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "gateway", "cause": "gateway_rerendered_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.109.1__ant2anthropic__convo-cch__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "ant2anthropic", "fmt": "anthropic", "upstream": "anthropic", "case": "convo-cch__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "client", "cause": "client_system_volatile", "flags": []},
+      {"where": "client", "cause": "client_system_volatile", "flags": []},
+      {"where": "client", "cause": "client_system_volatile", "flags": []},
+      {"where": "client", "cause": "client_system_volatile", "flags": []}
+    ]
+  },
+  "litellm-1.109.1__chat2anthropic__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "chat2anthropic", "fmt": "chat", "upstream": "anthropic", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.109.1__chat2anthropic__convo-nomark__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "chat2anthropic", "fmt": "chat", "upstream": "anthropic", "case": "convo-nomark__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []}
+    ]
+  },
+  "litellm-1.109.1__chat2gemini__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "chat2gemini", "fmt": "chat", "upstream": "gemini", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "litellm-1.109.1__resp2gemini__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "resp2gemini", "fmt": "responses", "upstream": "gemini", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "live__agentgateway-1.7.0__L07_chat2claude_markers__convo-plain__n": {
+    "meta": {"translator": "agentgateway-1.7.0", "route": "L07_chat2claude_markers", "fmt": "chat", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []}
+    ]
+  },
+  "live__agentgateway-1.7.0__L15_ant2gpt__convo-plain__n": {
+    "meta": {"translator": "agentgateway-1.7.0", "route": "L15_ant2gpt", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__agentgateway-1.7.0__L32_chat2gemini_latesys__convo-latesys__n": {
+    "meta": {"translator": "agentgateway-1.7.0", "route": "L32_chat2gemini_latesys", "fmt": "chat", "upstream": "live", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__agentgateway-1.7.0__L33_chat2gemini_plain__convo-plain__n": {
+    "meta": {"translator": "agentgateway-1.7.0", "route": "L33_chat2gemini_plain", "fmt": "chat", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__bifrost-2.5.1__L14_ant2gpt__convo-plain__n": {
+    "meta": {"translator": "bifrost-2.5.1", "route": "L14_ant2gpt", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__ccr-3.1.3__L08_chat2claude_markers__convo-plain__n": {
+    "meta": {"translator": "ccr-3.1.3", "route": "L08_chat2claude_markers", "fmt": "chat", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []}
+    ]
+  },
+  "live__ccr-3.1.3__L18_ant2gpt__convo-plain__n": {
+    "meta": {"translator": "ccr-3.1.3", "route": "L18_ant2gpt", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__direct__L01_ant2claude__convo-plain__n": {
+    "meta": {"translator": "direct", "route": "L01_ant2claude", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__direct__L02_ant2claude_native_latesys__convo-latesys__n": {
+    "meta": {"translator": "direct", "route": "L02_ant2claude_native_latesys", "fmt": "anthropic", "upstream": "live", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__direct__L03_ant2claude_hoisted__convo-hoisted__n": {
+    "meta": {"translator": "direct", "route": "L03_ant2claude_hoisted", "fmt": "anthropic", "upstream": "live", "case": "convo-hoisted__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "client", "cause": "client_system_changed", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__direct__L12_resp2gpt__convo-plain__n": {
+    "meta": {"translator": "direct", "route": "L12_resp2gpt", "fmt": "responses", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__direct__L19_ant2claude_toplevel__twice__n": {
+    "meta": {"translator": "direct", "route": "L19_ant2claude_toplevel", "fmt": "anthropic", "upstream": "live", "case": "twice__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__direct__L20_ant2claude_cch__convo-cch__n": {
+    "meta": {"translator": "direct", "route": "L20_ant2claude_cch", "fmt": "anthropic", "upstream": "live", "case": "convo-cch__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__litellm-1.102.1__L09a_chat2claude_latesys__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.102.1", "route": "L09a_chat2claude_latesys", "fmt": "chat", "upstream": "live", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_markers", "flags": []}
+    ]
+  },
+  "live__litellm-1.102.1__L21_ant2qwen_cc__convo-cc__n": {
+    "meta": {"translator": "litellm-1.102.1", "route": "L21_ant2qwen_cc", "fmt": "anthropic", "upstream": "live", "case": "convo-cc__n"},
+    "expect": [
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []}
+    ]
+  },
+  "live__litellm-1.109.1__L04_chat2claude_markers__convo-plain__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L04_chat2claude_markers", "fmt": "chat", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__litellm-1.109.1__L05_chat2claude_nomark__convo-nomark__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L05_chat2claude_nomark", "fmt": "chat", "upstream": "live", "case": "convo-nomark__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []}
+    ]
+  },
+  "live__litellm-1.109.1__L09b_chat2claude_latesys__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L09b_chat2claude_latesys", "fmt": "chat", "upstream": "live", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__litellm-1.109.1__L10_resp2claude__convo-plain__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L10_resp2claude", "fmt": "responses", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []},
+      {"where": "client", "cause": "client_no_markers", "flags": []}
+    ]
+  },
+  "live__litellm-1.109.1__L13_ant2gpt__convo-plain__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L13_ant2gpt", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__litellm-1.109.1__L22_ant2qwen_cc__convo-cc__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L22_ant2qwen_cc", "fmt": "anthropic", "upstream": "live", "case": "convo-cc__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "live__litellm-1.109.1__L24_ant2gemini__convo-plain__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L24_ant2gemini", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "provider", "cause": "below_minimum", "flags": []},
+      {"where": "provider", "cause": "below_minimum", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []}
+    ]
+  },
+  "live__litellm-1.109.1__L25_chat2gemini_latesys__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L25_chat2gemini_latesys", "fmt": "chat", "upstream": "live", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "provider", "cause": "below_minimum", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []}
+    ]
+  },
+  "live__litellm-1.109.1__L27_chat2gemini_latesys__convo-latesys__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L27_chat2gemini_latesys", "fmt": "chat", "upstream": "live", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["client_view_differs"]},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs"]},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": ["double_count"]},
+      {"where": "none", "cause": "hit", "flags": ["double_count"]}
+    ]
+  },
+  "live__litellm-1.109.1__L30_ant2gemini__convo-plain__n": {
+    "meta": {"translator": "litellm-1.109.1", "route": "L30_ant2gemini", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["client_view_differs"]},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs"]},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []},
+      {"where": "none", "cause": "hit", "flags": []}
+    ]
+  },
+  "live__new-api-1.0.0-rc.50__L17_ant2gpt__convo-plain__n": {
+    "meta": {"translator": "new-api-1.0.0-rc.50", "route": "L17_ant2gpt", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []}
+    ]
+  },
+  "live__rosetta-main__L06_chat2claude_nomark__convo-nomark__n": {
+    "meta": {"translator": "rosetta-main", "route": "L06_chat2claude_nomark", "fmt": "chat", "upstream": "live", "case": "convo-nomark__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["undercount"]},
+      {"where": "none", "cause": "hit", "flags": ["undercount"]},
+      {"where": "none", "cause": "hit", "flags": ["undercount"]},
+      {"where": "none", "cause": "hit", "flags": ["undercount"]},
+      {"where": "none", "cause": "hit", "flags": ["undercount"]}
+    ]
+  },
+  "live__rosetta-main__L16_ant2gpt__convo-plain__n": {
+    "meta": {"translator": "rosetta-main", "route": "L16_ant2gpt", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["write_dropped"]},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs", "write_dropped"]},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs", "write_dropped"]},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs", "write_dropped"]},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs", "write_dropped"]}
+    ]
+  },
+  "live__rosetta-main__L23_ant2qwen__convo-plain__n": {
+    "meta": {"translator": "rosetta-main", "route": "L23_ant2qwen", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "live__rosetta-main__L26_ant2gemini__convo-plain__n": {
+    "meta": {"translator": "rosetta-main", "route": "L26_ant2gemini", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "provider", "cause": "below_minimum", "flags": []},
+      {"where": "provider", "cause": "below_minimum", "flags": []},
+      {"where": "provider", "cause": "below_minimum", "flags": []},
+      {"where": "provider", "cause": "below_minimum", "flags": []}
+    ]
+  },
+  "live__rosetta-main__L28_chat2gemini_latesys__convo-latesys__n": {
+    "meta": {"translator": "rosetta-main", "route": "L28_chat2gemini_latesys", "fmt": "chat", "upstream": "live", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []},
+      {"where": "error", "cause": "provider_error", "flags": []}
+    ]
+  },
+  "live__rosetta-main__L29_ant2gemini__convo-plain__n": {
+    "meta": {"translator": "rosetta-main", "route": "L29_ant2gemini", "fmt": "anthropic", "upstream": "live", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs"]},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs"]},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs"]},
+      {"where": "none", "cause": "hit", "flags": ["client_view_differs"]}
+    ]
+  },
+  "new-api-1.0.0-rc.50__ant2gemini__convo-latesys__n": {
+    "meta": {"translator": "new-api-1.0.0-rc.50", "route": "ant2gemini", "fmt": "anthropic", "upstream": "gemini", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "gateway", "cause": "gateway_changed_prefix", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "gateway", "cause": "gateway_changed_prefix", "flags": []}
+    ]
+  },
+  "new-api-1.0.0-rc.50__chat2anthropic__convo-plain__n": {
+    "meta": {"translator": "new-api-1.0.0-rc.50", "route": "chat2anthropic", "fmt": "chat", "upstream": "anthropic", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []},
+      {"where": "gateway", "cause": "gateway_dropped_markers", "flags": []}
+    ]
+  },
+  "new-api-1.0.0-rc.50__chat2gemini__convo-latesys__n": {
+    "meta": {"translator": "new-api-1.0.0-rc.50", "route": "chat2gemini", "fmt": "chat", "upstream": "gemini", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "portkey-1.15.2__chat2anthropic__convo-latesys__n": {
+    "meta": {"translator": "portkey-1.15.2", "route": "chat2anthropic", "fmt": "chat", "upstream": "anthropic", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]}
+    ]
+  },
+  "portkey-1.15.2__chat2anthropic__convo-plain__n": {
+    "meta": {"translator": "portkey-1.15.2", "route": "chat2anthropic", "fmt": "chat", "upstream": "anthropic", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]}
+    ]
+  },
+  "portkey-1.15.2__chat2bedrock__convo-latesys__n": {
+    "meta": {"translator": "portkey-1.15.2", "route": "chat2bedrock", "fmt": "chat", "upstream": "bedrock", "case": "convo-latesys__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_moved_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "portkey-1.15.2__chat2gemini__convo-plain__n": {
+    "meta": {"translator": "portkey-1.15.2", "route": "chat2gemini", "fmt": "chat", "upstream": "gemini", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_rerendered_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "rosetta-0.13.0__ant2anthropic__convo-plain__n": {
+    "meta": {"translator": "rosetta-0.13.0", "route": "ant2anthropic", "fmt": "anthropic", "upstream": "anthropic", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["ttl_split_dropped"]},
+      {"where": "none", "cause": "no_usage", "flags": ["ttl_split_dropped"]},
+      {"where": "none", "cause": "no_usage", "flags": ["ttl_split_dropped"]},
+      {"where": "none", "cause": "no_usage", "flags": ["ttl_split_dropped"]},
+      {"where": "none", "cause": "no_usage", "flags": ["ttl_split_dropped"]}
+    ]
+  },
+  "rosetta-0.13.0__ant2gemini__convo-plain__n": {
+    "meta": {"translator": "rosetta-0.13.0", "route": "ant2gemini", "fmt": "anthropic", "upstream": "gemini", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]}
+    ]
+  },
+  "rosetta-0.13.0__ant2openai__convo-plain__n": {
+    "meta": {"translator": "rosetta-0.13.0", "route": "ant2openai", "fmt": "anthropic", "upstream": "responses", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]}
+    ]
+  },
+  "rosetta-0.13.0__ant2vllm__convo-plain__n": {
+    "meta": {"translator": "rosetta-0.13.0", "route": "ant2vllm", "fmt": "anthropic", "upstream": "chat", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]}
+    ]
+  },
+  "rosetta-0.13.0__chat2anthropic__convo-plain__n": {
+    "meta": {"translator": "rosetta-0.13.0", "route": "chat2anthropic", "fmt": "chat", "upstream": "anthropic", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]},
+      {"where": "none", "cause": "no_usage", "flags": ["undercount"]}
+    ]
+  },
+  "rosetta-0.13.0__chat2gemini__convo-plain__n": {
+    "meta": {"translator": "rosetta-0.13.0", "route": "chat2gemini", "fmt": "chat", "upstream": "gemini", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_rerendered_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "rosetta-0.13.0__chat2openai__convo-plain__n": {
+    "meta": {"translator": "rosetta-0.13.0", "route": "chat2openai", "fmt": "chat", "upstream": "responses", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "gateway", "cause": "gateway_rerendered_message", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []},
+      {"where": "none", "cause": "no_usage", "flags": []}
+    ]
+  },
+  "rosetta-main__ant2openai__convo-plain__n": {
+    "meta": {"translator": "rosetta-main", "route": "ant2openai", "fmt": "anthropic", "upstream": "responses", "case": "convo-plain__n"},
+    "expect": [
+      {"where": "first", "cause": "first_turn", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]},
+      {"where": "none", "cause": "no_usage", "flags": ["double_count"]}
+    ]
+  }
+}
