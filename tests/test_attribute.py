@@ -320,3 +320,38 @@ def test_provider_minimums_and_ttls():
     assert ttl_seconds("openai", parse(chat_body([U1], prompt_cache_retention="24h"))) == 86400
     assert ttl_seconds("openai", parse(chat_body([U1]))) is None
     assert ttl_seconds("gemini", parse(chat_body([U1]))) is None
+
+
+# --------------------------------------------------------------------------------- cache lifetimes and unmarked parents
+def _one_hour(body):
+    body["system"][0]["cache_control"] = {"type": "ephemeral", "ttl": "1h"}
+    return body
+
+
+def test_cache_lifetime_is_the_previous_requests():
+    """The entry was written by the previous request, so its lifetime is the one that request asked for."""
+    prev_1h, cur_5m = _one_hour(anthropic_body([U1])), anthropic_body([U1, A1, U2])
+    v = _pair(prev_1h, cur_5m, anthropic_usage(10, 0, 900), anthropic_usage(930), t_cur=600.0)
+    assert v.cause != "ttl_expired"
+    prev_5m, cur_1h = anthropic_body([U1]), _one_hour(anthropic_body([U1, A1, U2]))
+    v = _pair(prev_5m, cur_1h, anthropic_usage(10, 0, 900), anthropic_usage(930), t_cur=600.0)
+    assert v.cause == "ttl_expired"
+
+
+def test_shortened_ttl_looks_at_the_previous_request():
+    client = (_one_hour(anthropic_body([U1])), anthropic_body([U1, A1, U2]))
+    v = _pair(anthropic_body([U1]), anthropic_body([U1, A1, U2]), anthropic_usage(10, 0, 900), anthropic_usage(930),
+              client=client, t_cur=600.0)  # fmt: skip
+    assert v.cause == "gateway_shortened_ttl"
+
+
+def test_a_previous_request_without_markers_left_nothing_to_read():
+    """The gateway stripped the markers of a first turn (which has no verdict to show it); the next turn pays."""
+    marked, unmarked = anthropic_body([U1]), anthropic_body([U1], marks=False)
+    v = _pair(unmarked, anthropic_body([U1, A1, U2]), anthropic_usage(900), anthropic_usage(930),
+              client=(marked, anthropic_body([U1, A1, U2])))  # fmt: skip
+    assert (v.where, v.cause) == ("gateway", "gateway_dropped_markers")
+    assert v.lost_tokens
+    v = _pair(unmarked, anthropic_body([U1, A1, U2]), anthropic_usage(900), anthropic_usage(930),
+              client=(unmarked, anthropic_body([U1, A1, U2])))  # fmt: skip
+    assert (v.where, v.cause) == ("client", "client_no_markers")

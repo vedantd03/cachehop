@@ -15,6 +15,7 @@ from cachehop.formats._common import (
     marker_of,
     message_blocks,
     openai_cache_fields,
+    own_marker,
     params_of,
     tool_block,
 )
@@ -52,14 +53,16 @@ def parse(body: dict[str, Any], *, engine: bool = False) -> Prompt:
         content = message.get("content")
         parts = [{"type": "text", "text": content}] if isinstance(content, str) else as_list(content)
         if extra and parts:  # tool calls and tool-call ids belong to the message and render after its text
-            messages.extend(message_blocks(role, parts, i))
-            messages.append(make_block("msg", role, {"role": role, "start": False, **extra}, src=i))
+            blocks = message_blocks(role, parts, i)
+            blocks.append(make_block("msg", role, {"role": role, "start": False, **extra}, src=i))
         elif extra:
-            messages.append(
-                make_block("msg", role, {"role": role, "start": True, **extra}, src=i, marked=marked, ttl=ttl)
-            )
+            blocks = [make_block("msg", role, {"role": role, "start": True, **extra}, src=i, marked=marked, ttl=ttl)]
         else:
-            messages.extend(message_blocks(role, parts, i))
+            blocks = message_blocks(role, parts, i)
+        whole, whole_ttl = own_marker(message)
+        if whole:  # a marker on the message as a whole closes its last block
+            blocks[-1] = blocks[-1].with_marker(whole_ttl)
+        messages.extend(blocks)
 
     retention, mode = openai_cache_fields(body)
     return Prompt(

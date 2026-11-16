@@ -47,6 +47,11 @@ def marker_of(obj: Any) -> tuple[bool, str | None]:
     return False, None
 
 
+def own_marker(obj: Any) -> tuple[bool, str | None]:
+    """A cache marker set on the object itself, not on one of its content parts -> (marked, ttl)."""
+    return part_marker(obj)
+
+
 def part_marker(part: Any) -> tuple[bool, str | None]:
     """A cache marker on one content part -> (marked, ttl)."""
     if isinstance(part, dict):

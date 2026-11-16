@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from importlib.resources import files
@@ -60,14 +61,16 @@ class PriceTable:
     ) -> Price | None:
         """The price for `model` served by a provider of `kind`, for a prompt of `prompt_tokens` at unix time `at`.
 
-        The longest matching name wins (so claude-sonnet-5-5 beats claude-sonnet-5); among its tiers, the smallest that
+        A table name matches a model name only as a whole name, optionally behind a routing prefix and followed by a
+        date or deployment suffix: `claude-sonnet-4-5` matches `us.anthropic.claude-sonnet-4-5-20250929-v1:0`, but
+        `gpt-4.1` does not match `gpt-4.1-nano`. The longest matching name wins; among its tiers, the smallest that
         fits the prompt."""
         name = _normalise(model)
         day = datetime.fromtimestamp(at, UTC).date() if at is not None else None
         candidates = [
             p
             for p in self.prices
-            if _normalise(p.match) in name
+            if _matches(_normalise(p.match), name)
             and (not kind or kind in _SOURCE_KINDS.get(p.source, ()))
             and (day is None or p.valid_from is None or day >= p.valid_from)
             and (day is None or p.valid_until is None or day <= p.valid_until)
@@ -94,6 +97,15 @@ def miss_cost(price: Price | None, lost_tokens: int | None) -> float | None:
 
 def _normalise(model: str) -> str:
     return model.lower().replace(".", "-")
+
+
+# What may follow a model name: nothing, a date (-20250929, -2025-08-07), a Bedrock version (-v1:0), a Vertex
+# version (@20250929), a deployment tag (:latest), or "-latest".
+_SUFFIX = r"(?:$|-\d{6,}|-\d{4}-\d{2}-\d{2}|-v\d|@|:|-latest$)"
+
+
+def _matches(pattern: str, name: str) -> bool:
+    return re.search(rf"(?:^|[^a-z0-9]){re.escape(pattern)}{_SUFFIX}", name) is not None
 
 
 def _price(entry: dict[str, Any]) -> Price:

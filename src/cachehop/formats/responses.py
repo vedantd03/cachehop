@@ -13,6 +13,7 @@ from cachehop.formats._common import (
     marker_of,
     message_blocks,
     openai_cache_fields,
+    own_marker,
     params_of,
     tool_block,
 )
@@ -51,7 +52,11 @@ def parse(body: dict[str, Any], *, engine: bool = False) -> Prompt:
         if item.get("type", "message") == "message" and content is not None:
             parts = [{"type": "input_text", "text": content}] if isinstance(content, str) else as_list(content)
             extra = {k: v for k, v in item.items() if k not in ("role", "content", "type")}
-            blocks.extend(message_blocks(role, parts, i, extra))
+            parts_blocks = message_blocks(role, parts, i, extra)
+            whole, whole_ttl = own_marker(item)
+            if whole:  # a marker on the item as a whole closes its last part
+                parts_blocks[-1] = parts_blocks[-1].with_marker(whole_ttl)
+            blocks.extend(parts_blocks)
         else:  # function calls, their outputs, reasoning items: one block each
             blocks.append(make_block("msg", role, item, src=i, marked=marked, ttl=ttl))
 

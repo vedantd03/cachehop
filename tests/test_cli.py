@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -161,3 +162,27 @@ def test_causes_doc_is_current(capsys):
     code, out = run(capsys, "causes", "--markdown")
     assert code == 0
     assert out == (Path(__file__).parent.parent / "docs" / "CAUSES.md").read_text(encoding="utf-8")
+
+
+def test_since_filters_results_not_parents(tmp_path, capsys):
+    """A turn inside the window keeps its verdict even when its parent is outside it."""
+    records = [
+        {"t": 0, "client": {"path": "/v1/messages", "body": anthropic_body([U1])},
+         "provider": {"path": "/v1/messages", "body": anthropic_body([U1]),
+                      "usage": {"input_tokens": 10, "cache_creation_input_tokens": 900}}},
+        {"t": 100, "client": {"path": "/v1/messages", "body": anthropic_body([U1, A1, U2])},
+         "provider": {"path": "/v1/messages", "body": anthropic_body([U1, A1, U2], marks=False),
+                      "usage": {"input_tokens": 930}}},
+    ]  # fmt: skip
+    capture = tmp_path / "capture.jsonl"
+    capture.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    code, out = run(capsys, "report", "--capture", str(capture), "--since", "1970-01-01T00:00:50+00:00", "--json")
+    data = json.loads(out)
+    assert code == 0 and data["turns"] == 1
+    assert [g["key"] for g in data["by_cause"]] == [["gateway", "gateway_dropped_markers"]]
+
+
+def test_price_lookup_uses_todays_price(capsys, monkeypatch):
+    monkeypatch.setattr("cachehop.cli.time.time", lambda: datetime(2026, 12, 5, tzinfo=UTC).timestamp())
+    code, out = run(capsys, "prices", "gemini-4-carbon", "--json")
+    assert code == 0 and json.loads(out)["gemini-4-carbon"]["input"] == 4.0

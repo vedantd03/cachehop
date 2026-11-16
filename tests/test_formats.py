@@ -193,3 +193,24 @@ def test_params_are_hashed():
 def test_chat_tool_marker_is_read():
     tool = dict(TOOL_CHAT, cache_control=EPHEMERAL)
     assert parse(chat_body([U1], tools=[tool])).blocks[0].marked
+
+
+def test_a_marker_on_a_whole_message_closes_its_last_block():
+    """LiteLLM accepts cache_control on a Chat message itself, not only on its content parts."""
+    message = {"role": "user", "content": "Fix calc.py", "cache_control": {"type": "ephemeral", "ttl": "1h"}}
+    prompt = parse(chat_body([message]))
+    assert prompt.blocks[-1].marked and prompt.blocks[-1].ttl == "1h"
+    assert prompt.markers == 1
+    item = {"role": "user", "content": [{"type": "input_text", "text": "a"}, {"type": "input_text", "text": "b"}],
+            "prompt_cache_breakpoint": {"mode": "explicit"}}  # fmt: skip
+    responses = parse({"model": "gpt-6.1", "input": [item]})
+    assert [b.marked for b in responses.blocks] == [False, True]
+
+
+def test_converse_thinking_is_a_parameter():
+    def body(budget: int) -> dict:
+        return {"messages": [], "inferenceConfig": {},
+                "additionalModelRequestFields": {"thinking": {"type": "enabled", "budget_tokens": budget}}}  # fmt: skip
+
+    a, b = parse(body(1024), "converse"), parse(body(4096), "converse")
+    assert "thinking" in a.params and a.params != b.params

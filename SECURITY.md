@@ -17,6 +17,10 @@ The LiteLLM plugin runs inside your gateway and sees every request, so it is bui
 
 The ledger file is created readable and writable by its owner only. Reports read only the ledger or the files you pass.
 
+Hashes are not salted. Someone holding a ledger can confirm a guess: whether a session id was a given value (OpenAI's
+`user` field is sometimes an email address), or whether a block was a well-known text such as a public system prompt.
+Treat a ledger as you would the gateway's own logs.
+
 ## Supported versions
 
 Security fixes go into the latest release.

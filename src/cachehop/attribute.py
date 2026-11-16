@@ -9,8 +9,8 @@ The rules run in order and the first that applies decides:
      1. the provider answered with an error, or not at all      -> error / provider_error
      2. no previous turn                                        -> first / first_turn
      3. the provider read what it could                         -> none / hit
-     4. a provider that caches only on request got no marker    -> gateway_dropped_markers (the client sent some)
-                                                                   or client_no_markers
+     4. a provider that caches only on request got no marker,   -> gateway_dropped_markers (the client sent some)
+        on this request or the previous one                        or client_no_markers
      5. the provider prefix diverged before the cacheable end   -> gateway_<transformation> if the client's did not,
                                                                    else client_<change>
      6. a parameter documented to invalidate the cache changed  -> gateway_changed_params or client_params_changed
@@ -264,6 +264,25 @@ def _missing_markers(c: _Context) -> Verdict | None:
     return c.verdict("client", "client_no_markers", evidence, lost=lost, secondary=secondary)
 
 
+def _previous_unmarked(c: _Context) -> Verdict | None:
+    """The previous request reached a provider that caches only on request without a marker, so it left nothing in the
+    cache for this turn to read."""
+    prev = c.prev_provider.prompt
+    if not caches_only_on_request(c.kind, prev) or prev.markers > 0:
+        return None
+    could = _expected(prev, c.provider.prompt, c.shared, c.total, c.prev_total)
+    lost = could if c.usage_known or c.total is not None else None
+    client_markers = c.prev.client.prompt.markers
+    if client_markers > 0:
+        evidence = (
+            f"the client marked its previous request ({client_markers} marker(s)); the gateway sent it to the provider "
+            "with none, so it left nothing in the cache for this turn"
+        )
+        return c.verdict("gateway", "gateway_dropped_markers", evidence, lost=lost)
+    evidence = "the previous request carried no cache marker on either side, so it left nothing in the cache"
+    return c.verdict("client", "client_no_markers", evidence, lost=lost)
+
+
 def _divergence(c: _Context) -> Verdict | None:
     if c.pdiv is None or c.pdiv.index >= c.cacheable_end:
         return None
@@ -316,14 +335,15 @@ def _moved_markers(c: _Context) -> Verdict | None:
 def _shortened_ttl(c: _Context) -> Verdict | None:
     if c.kind not in ("anthropic", "bedrock") or c.gap is None or c.gap <= 300:
         return None
-    if not requested_1h(c.cur.client.prompt) or requested_1h(c.provider.prompt):
+    # the entry this turn could read was written by the previous request, so its lifetime is that request's
+    if not requested_1h(c.prev.client.prompt) or requested_1h(c.prev_provider.prompt):
         return None
     evidence = f"the client asked for a 1-hour cache; the gateway sent 5-minute markers, and {c.gap:.0f}s passed"
     return c.verdict("gateway", "gateway_shortened_ttl", evidence, lost=c.lost)
 
 
 def _ttl_expired(c: _Context) -> Verdict | None:
-    ttl = ttl_seconds(c.kind, c.provider.prompt)
+    ttl = ttl_seconds(c.kind, c.prev_provider.prompt)  # the lifetime the previous request asked for
     if c.gap is None or ttl is None or c.gap <= ttl:
         return None
     return c.verdict(
@@ -380,6 +400,7 @@ def _not_read(c: _Context) -> Verdict:
 _RULES: tuple[Callable[[_Context], Verdict | None], ...] = (
     _hit,
     _missing_markers,
+    _previous_unmarked,
     _divergence,
     _params,
     _no_usage,

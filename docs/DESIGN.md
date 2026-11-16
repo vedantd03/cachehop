@@ -109,6 +109,7 @@ applies decides.
 3. Usage is known and the provider read what it could → `none / hit`.
 4. The provider caches only on request (Anthropic, Bedrock, OpenAI explicit mode) and got no marker →
    `gateway_dropped_markers` (or `gateway_dropped_auto_cache`) if the client sent markers, else `client_no_markers`.
+   The same holds when it was the previous request that reached the provider unmarked, leaving nothing to read.
 5. The provider prefix diverged before the cacheable end → a gateway cause if the client prefix did not, else a client
    cause (mappings below).
 6. A parameter the provider documents as invalidating cached messages changed (Anthropic and Bedrock: `tool_choice`,
@@ -116,9 +117,10 @@ applies decides.
 7. Usage is unknown → `none / no_usage`.
 8. The client marked the end of its previous request and the gateway did not pass a marker there →
    `gateway_moved_markers`.
-9. The client asked for a 1-hour cache, the gateway sent 5-minute markers, and more than 300 s passed →
-   `gateway_shortened_ttl`.
-10. The gap exceeded the cache lifetime → `provider / ttl_expired`.
+9. The client asked for a 1-hour cache on its previous request, the gateway sent 5-minute markers, and more than 300 s
+   passed → `gateway_shortened_ttl`.
+10. The gap exceeded the lifetime the previous request asked for → `provider / ttl_expired`. (A cache entry lives as
+    long as the request that wrote it asked, so lifetimes are always read from the previous request.)
 11. The previous cache entry is more than 20 blocks before every breakpoint of this request, and the provider read what
     the lookback could reach → `provider / lookback_exceeded`.
 12. The reusable part is below the provider's minimum → `provider / below_minimum`.
@@ -134,8 +136,9 @@ inserted or removed → `gateway_rerendered_message`; anything else → `gateway
 `client_system_volatile` (digits only) or `client_system_changed`; messages → `client_history_removed` or
 `client_history_edited`.
 
-**Expected read.** The cacheable end is the last marked block within the shared prefix for providers that cache only on
-request (the whole shared prefix with automatic caching), and the whole shared prefix otherwise. The expected read is
+**Expected read.** The cacheable end is the end of the last marked block of the previous request for providers that
+cache only on request (the whole previous request with automatic caching), and the whole previous request otherwise.
+Rule 5 applies when the provider prefix diverges before that end; the read is then bounded by the shared prefix. The expected read is
 the provider's reported total times the cacheable part's share of the prompt's characters, capped at the previous turn's
 read plus write where the provider reports writes, and at its total otherwise. When rule 8's condition holds, the
 expectation rises to the whole previous request.

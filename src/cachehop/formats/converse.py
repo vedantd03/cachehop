@@ -42,6 +42,10 @@ def parse(body: dict[str, Any], *, engine: bool = False) -> Prompt:
     params = params_of(body)
     if "toolChoice" in tool_config:  # Converse nests the tool choice inside toolConfig
         params.update(params_of({"toolChoice": tool_config["toolChoice"]}))
+    extra = as_dict(body.get("additionalModelRequestFields"))
+    thinking = extra.get("thinking") or extra.get("reasoning_config")  # Claude's extended thinking on Bedrock
+    if thinking is not None:
+        params.update(params_of({"thinking": thinking}))
     return Prompt(
         fmt="converse", model=str(body.get("modelId") or body.get("model") or ""), blocks=blocks, params=params
     )

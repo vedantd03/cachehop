@@ -105,13 +105,12 @@ def _report(args: argparse.Namespace) -> int:
         if not os.path.exists(path):
             raise ValueError(f"no ledger at {path}; record one with the LiteLLM plugin or pass --capture")
         with Ledger(path) as ledger:
-            groups.append(ledger.turns(since=_since(args.since), session=args.session))
-    elif args.since or args.session:
-        since = _since(args.since)
-        groups = [
-            [t for t in g if (since is None or (t.t or 0) >= since) and _in_session(t, args.session)] for g in groups
-        ]
-    return _emit(groups, args)
+            groups.append(ledger.turns(session=args.session))
+    # A session is a set of whole lanes, so it can be selected before pairing. A time window cannot: a turn inside it
+    # needs its parent, which may be older, so every turn is attributed and the window applies to the results.
+    groups = [[t for t in g if _in_session(t, args.session)] for g in groups]
+    since = _since(args.since)
+    return _emit(groups, args, since=since)
 
 
 def _demo(args: argparse.Namespace) -> int:
@@ -123,9 +122,11 @@ def _demo(args: argparse.Namespace) -> int:
     return _emit([demo_turns()], args)
 
 
-def _emit(groups: list[list[Turn]], args: argparse.Namespace) -> int:
+def _emit(groups: list[list[Turn]], args: argparse.Namespace, *, since: float | None = None) -> int:
     prices = PriceTable.load(args.prices)
     rows = attribute_turns(groups, prices)
+    if since is not None:
+        rows = [r for r in rows if r.turn.t is not None and r.turn.t >= since]
     summary = summarize(rows, prices=prices, include_turns=args.turns)
     print(json.dumps(summary, indent=2) if args.json else render_text(summary))
     return 0
@@ -185,7 +186,7 @@ def _causes_markdown() -> str:
 def _prices(args: argparse.Namespace) -> int:
     table = PriceTable.load(args.prices)
     if args.models:
-        found = {m: table.find(m, kind=args.kind) for m in args.models}
+        found = {m: table.find(m, kind=args.kind, at=time.time()) for m in args.models}
         if args.json:
             print(json.dumps({m: _price_dict(p) for m, p in found.items()}, indent=2))
         else:

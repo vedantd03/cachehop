@@ -78,3 +78,13 @@ def test_override_file(tmp_path, monkeypatch):
     path.write_text(json.dumps({"schema": 2, "models": []}), encoding="utf-8")
     with pytest.raises(ValueError, match="schema"):
         PriceTable.load()
+
+
+def test_names_match_whole_not_as_prefixes(table):
+    assert table.find("gpt-4.1-nano") is None
+    assert table.find("gpt-5-pro") is None
+    assert table.find("claude-opus-4-10") is None
+    assert table.find("gemini-2.5-flash-preview-05-20") is None
+    assert table.find("claude-sonnet-4-5@20250929").match == "claude-sonnet-4-5"  # type: ignore[union-attr]
+    assert table.find("openai/gpt-5.6-sol").match == "gpt-5.6-sol"  # type: ignore[union-attr]
+    assert table.find("gpt-5.5-2026-01-02").match == "gpt-5.5"  # type: ignore[union-attr]

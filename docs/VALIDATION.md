@@ -5,7 +5,7 @@ What cachehop has been checked against, on which version, and what has not been 
 | Check | Version | Date | Result |
 | --- | --- | --- | --- |
 | Known-answer fixtures | 0.1.0 | 16 Nov 2026 | 70 recorded runs; every finding below asserted by name |
-| Plugin overhead | 0.1.0 | 16 Nov 2026 | 0.42 ms added to a 100K-token request ([benchmarks](../benchmarks/README.md)) |
+| Plugin overhead | 0.1.0 | 16 Nov 2026 | 0.41 ms added to a 100K-token request ([benchmarks](../benchmarks/README.md)) |
 | Plugin inside a running LiteLLM | 0.1.0 | — | not yet run |
 
 ## The recorded traffic

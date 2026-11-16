@@ -31,3 +31,12 @@ The choices behind cachehop that the problem did not force, each with the reason
 - **Fixtures ship as compressed capture files plus a readable answer file.** Uncompressed, the 70 runs are 1.7 MB of
   JSON; compressed, 120 KB. The expected verdicts, which are what a reviewer reads, stay plain text.
 - **The demo is simulated and labelled so.** It names no real gateway and presents no measurement.
+- **The plugin writes the ledger from one thread of its own.** Hooks that run before a response is returned only hand
+  writes over, so a locked or slow ledger file can never delay a response. Alternative: one write per hook on
+  LiteLLM's threads, which is simpler and can stall the event loop.
+- **A previous request that reached the provider unmarked is blamed with the existing causes**
+  (`gateway_dropped_markers` if the client had marked it, else `client_no_markers`) rather than a new cause, because
+  the fault and its fix are the same.
+- **Price-table names match model names as whole names** (allowing date, Bedrock and Vertex suffixes and routing
+  prefixes). A variant the table does not list (`-nano`, `-pro`, `-preview`) gets no cost rather than its base model's
+  price.
