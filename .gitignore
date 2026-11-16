@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+
+# Tooling caches and reports
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# cachehop ledgers
+*.db
+*.db-shm
+*.db-wal
+
+# Local material that never belongs in the repository: recorded traffic, keys
+local/
+.env
+*.key
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
