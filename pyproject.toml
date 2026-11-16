@@ -109,6 +109,7 @@ source = ["cachehop"]
 branch = true
 
 [tool.coverage.report]
+fail_under = 90
 show_missing = true
 skip_covered = true
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "@overload"]

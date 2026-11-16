@@ -116,6 +116,10 @@ class CachehopCallback(_Base):  # type: ignore[misc]
         self._lock = threading.Lock()
         self._warned = False
 
+    def close(self) -> None:
+        """Close the ledger. LiteLLM keeps the handler for the life of the process, so this is for tests and tools."""
+        self.ledger.close()
+
     # ------------------------------------------------------------------------------ before the request
     def log_pre_api_call(self, model: Any, messages: Any, kwargs: dict[str, Any]) -> None:
         """Called right before the provider request, with the body about to be sent. Kept cheap: one snapshot."""

@@ -40,8 +40,18 @@ def _kwargs(
     }
 
 
-def _plugin(tmp_path, **kw) -> CachehopCallback:
-    return CachehopCallback(str(tmp_path / "ledger.db"), gateway="litellm-test", **kw)
+@pytest.fixture
+def make_plugin(tmp_path):
+    """Plugins recording into one ledger file, closed after the test."""
+    made: list[CachehopCallback] = []
+
+    def make(**kw: Any) -> CachehopCallback:
+        made.append(CachehopCallback(str(tmp_path / "ledger.db"), gateway="litellm-test", **kw))
+        return made[-1]
+
+    yield make
+    for plugin in made:
+        plugin.close()
 
 
 def _call(
@@ -67,9 +77,9 @@ def _verdicts(plugin: CachehopCallback) -> list[str]:
     return [tracker.add(t).cause for t in plugin.ledger.turns()]
 
 
-def test_records_both_sides_when_the_success_body_is_empty(tmp_path):
+def test_records_both_sides_when_the_success_body_is_empty(make_plugin):
     """An empty provider body at success time must not produce a false gateway_dropped_markers."""
-    plugin = _plugin(tmp_path)
+    plugin = make_plugin()
     _call(plugin, "c1", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
     _call(plugin, "c2", [U1, A1, U2], {"input_tokens": 30, "cache_read_input_tokens": 900}, at=5)
     turns = plugin.ledger.turns()
@@ -78,8 +88,8 @@ def test_records_both_sides_when_the_success_body_is_empty(tmp_path):
     assert _verdicts(plugin) == ["first_turn", "hit"]
 
 
-def test_snapshot_survives_litellm_clearing_the_body(tmp_path):
-    plugin = _plugin(tmp_path)
+def test_snapshot_survives_litellm_clearing_the_body(make_plugin):
+    plugin = make_plugin()
     body = anthropic_body([U1])
     kwargs = _kwargs("c1", chat_body([U1]), body, usage={"input_tokens": 10, "cache_creation_input_tokens": 900})
     plugin.log_pre_api_call("m", [], kwargs)
@@ -89,22 +99,22 @@ def test_snapshot_survives_litellm_clearing_the_body(tmp_path):
     assert provider is not None and provider.prompt.fmt == "anthropic" and provider.prompt.model == "claude-sonnet-5-5"
 
 
-def test_body_sent_as_a_json_string(tmp_path):
-    plugin = _plugin(tmp_path)
+def test_body_sent_as_a_json_string(make_plugin):
+    plugin = make_plugin()
     kwargs = _kwargs("c1", chat_body([U1]), json.dumps(anthropic_body([U1])), usage={"input_tokens": 10})
     plugin.log_pre_api_call("m", [], kwargs)
     plugin.log_success_event(kwargs, None, START, None)
     assert plugin.ledger.turns()[0].provider is not None
 
 
-def test_unknown_provider_body_records_nothing(tmp_path):
-    plugin = _plugin(tmp_path)
+def test_unknown_provider_body_records_nothing(make_plugin):
+    plugin = make_plugin()
     plugin.log_success_event(_kwargs("c1", chat_body([U1]), {}, usage={"input_tokens": 10}), None, START, None)
     assert plugin.ledger.stats()["calls"] == 0
 
 
-def test_non_generation_calls_are_ignored(tmp_path):
-    plugin = _plugin(tmp_path)
+def test_non_generation_calls_are_ignored(make_plugin):
+    plugin = make_plugin()
     kwargs = _kwargs("e1", {"input": "x"}, {"input": "x"}, call_type="aembedding")
     plugin.log_pre_api_call("m", [], kwargs)
     plugin.log_success_event(kwargs, None, START, None)
@@ -115,8 +125,8 @@ class _ProviderError(Exception):
     status_code = 529
 
 
-def test_failures_and_retries_are_recorded(tmp_path):
-    plugin = _plugin(tmp_path)
+def test_failures_and_retries_are_recorded(make_plugin):
+    plugin = make_plugin()
     _call(plugin, "c1", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
     kwargs = _kwargs("c2", chat_body([U1, A1, U2]), anthropic_body([U1, A1, U2]))
     plugin.log_pre_api_call("m", [], kwargs)
@@ -134,8 +144,8 @@ def test_failures_and_retries_are_recorded(tmp_path):
     assert _verdicts(plugin) == ["first_turn", "provider_error", "provider_error"]
 
 
-def test_client_usage_before_or_after_the_success_event(tmp_path):
-    plugin = _plugin(tmp_path)
+def test_client_usage_before_or_after_the_success_event(make_plugin):
+    plugin = make_plugin()
     told = {"usage": {"prompt_tokens": 2000, "prompt_tokens_details": {"cached_tokens": 900}}}
     asyncio.run(plugin.async_post_call_success_hook({"litellm_call_id": "c1", "call_type": "acompletion"}, None, told))
     _call(plugin, "c1", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
@@ -161,9 +171,9 @@ def _drain(plugin: CachehopCallback, chunks: list[Any], request: dict) -> list[A
     return asyncio.run(run())
 
 
-def test_streamed_bytes_pass_through_and_usage_is_read_from_head_and_tail(tmp_path):
+def test_streamed_bytes_pass_through_and_usage_is_read_from_head_and_tail(make_plugin):
     """Anthropic reports input usage in message_start, at the head of a stream that can be long."""
-    plugin = _plugin(tmp_path)
+    plugin = make_plugin()
     _call(plugin, "s1", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
     start = {"type": "message_start", "message": {"usage": {"input_tokens": 10, "cache_creation_input_tokens": 900}}}
     delta = {"type": "content_block_delta", "delta": {"text": "x" * 500}}
@@ -184,16 +194,16 @@ class _Chunk:
         return {"usage": self.usage}
 
 
-def test_streamed_chunk_objects(tmp_path):
-    plugin = _plugin(tmp_path)
+def test_streamed_chunk_objects(make_plugin):
+    plugin = make_plugin()
     _call(plugin, "s2", [U1], {"input_tokens": 10, "cache_creation_input_tokens": 900})
     chunks = [_Chunk(None), _Chunk({"prompt_tokens": 910, "prompt_tokens_details": {"cached_tokens": 0}})]
     assert _drain(plugin, chunks, {"litellm_call_id": "s2"}) == chunks
     assert plugin.ledger.turns()[0].client.usage.total == 910  # type: ignore[union-attr]
 
 
-def test_streamed_provider_usage_comes_from_litellm(tmp_path):
-    plugin = _plugin(tmp_path)
+def test_streamed_provider_usage_comes_from_litellm(make_plugin):
+    plugin = make_plugin()
     kwargs = _kwargs("c1", chat_body([U1]), anthropic_body([U1]))
     kwargs["original_response"] = "<litellm stream iterator object>"
     plugin.log_pre_api_call("m", [], kwargs)
@@ -203,8 +213,8 @@ def test_streamed_provider_usage_comes_from_litellm(tmp_path):
     assert usage is not None and (usage.total, usage.write) == (910, 900)
 
 
-def test_sdk_use_without_the_proxy(tmp_path):
-    plugin = _plugin(tmp_path)
+def test_sdk_use_without_the_proxy(make_plugin):
+    plugin = make_plugin()
     kwargs = _kwargs("c1", {}, anthropic_body([U1]), usage={"input_tokens": 10})
     kwargs["litellm_params"] = {}
     kwargs["messages"] = [{"role": "user", "content": "Fix calc.py"}]
@@ -215,19 +225,19 @@ def test_sdk_use_without_the_proxy(tmp_path):
     assert client.fmt == "chat" and client.section("tools")
 
 
-def test_pending_bodies_are_bounded_by_age_and_count(tmp_path):
-    plugin = _plugin(tmp_path, pending_ttl=0.0)
+def test_pending_bodies_are_bounded_by_age_and_count(make_plugin):
+    plugin = make_plugin(pending_ttl=0.0)
     plugin.log_pre_api_call("m", [], _kwargs("old", chat_body([U1]), anthropic_body([U1])))
     plugin.log_pre_api_call("m", [], _kwargs("new", chat_body([U1]), anthropic_body([U1])))
     assert list(plugin._pending) == ["new"]
-    plugin = _plugin(tmp_path, max_pending=2)
+    plugin = make_plugin(max_pending=2)
     for i in range(5):
         plugin.log_pre_api_call("m", [], _kwargs(f"c{i}", chat_body([U1]), anthropic_body([U1])))
     assert list(plugin._pending) == ["c3", "c4"]
 
 
-def test_a_failing_hook_never_raises(tmp_path, caplog):
-    plugin = _plugin(tmp_path)
+def test_a_failing_hook_never_raises(make_plugin, caplog):
+    plugin = make_plugin()
     plugin.ledger.close()
     _call(plugin, "c1", [U1], {"input_tokens": 10})
     _call(plugin, "c2", [U1], {"input_tokens": 10})
@@ -242,6 +252,7 @@ def test_shared_handler_uses_the_environment(tmp_path, monkeypatch):
     handler = litellm_plugin.handler
     assert handler is litellm_plugin.handler
     assert handler.ledger.path == str(tmp_path / "env.db")
+    handler.close()
     with pytest.raises(AttributeError):
         _ = litellm_plugin.no_such_thing
 
@@ -264,8 +275,8 @@ def test_provider_format_and_kind(provider, body, expected):
     assert (fmt, provider_kind(provider, fmt)) == expected
 
 
-def test_async_callbacks_record_off_the_event_loop(tmp_path, monkeypatch):
-    plugin = _plugin(tmp_path)
+def test_async_callbacks_record_off_the_event_loop(make_plugin, monkeypatch):
+    plugin = make_plugin()
     threads = []
     monkeypatch.setattr(plugin, "_record", lambda *args: threads.append(threading.get_ident()))
 
