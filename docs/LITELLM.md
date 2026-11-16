@@ -36,9 +36,9 @@ litellm.callbacks = [CachehopCallback("cachehop.db")]
 | Provider request | `additional_args.complete_input_dict` in the pre-call hook | Snapshotted before the request goes out: in the success callback it is empty for non-streamed `/v1/messages` calls to Anthropic and OpenAI (LiteLLM 1.109.1). It is a JSON string on some streamed routes. |
 | Provider usage | `original_response` when not streamed; LiteLLM's own usage when streamed | Streamed usage is LiteLLM's computation, not the provider's raw report, so integrity checks on streamed calls are weaker. |
 | Usage told to the client | `async_post_call_success_hook`; `async_post_call_streaming_iterator_hook` | The streaming hook passes every chunk through unchanged as it arrives, and reads usage from the stream's head (Anthropic's `message_start`) and tail. |
-| Call type | `call_type` | `acompletion`, `anthropic_messages` and `aresponses` are recorded; embeddings, images and the like are ignored. |
-| Failures | `async_log_failure_event` | The status code and the exception's type, never its message. A call that gets no HTTP answer is recorded as failed with no status. |
-| Retries | repeated pre-call hooks for one call id | Counted as `attempts`; the last attempt's body is the one recorded. |
+| Call type | `call_type` | `acompletion`, `anthropic_messages` and `aresponses` are recorded; embeddings, images and the like are ignored by every hook. |
+| Failures | `async_log_failure_event` | The status code and the exception's type, never its message. A call that gets no HTTP answer is recorded as failed with no status. A failure never replaces a success already recorded for the same call. |
+| Retries | repeated pre-call hooks for one call id | Counted as `attempts`, also when LiteLLM logs the failed attempt in between; the last attempt's body is the one recorded. |
 
 The provider's wire format is decided from LiteLLM's provider name first and the body's shape second. LiteLLM sends
 Claude-format requests for OpenAI models to the Responses API, and turns client cache markers on Gemini routes into
@@ -47,10 +47,12 @@ explicit caches (13 upstream requests for a 5-turn conversation in LiteLLM 1.109
 ## Guarantees
 
 - **Recording never changes a response.** Every hook is wrapped; a failure is logged once and then skipped silently.
-- **The request path stays cheap.** The pre-call hook only snapshots the provider body: 0.013 ms at 2K prompt tokens and
-  0.42 ms at 100K ([benchmarks](../benchmarks/README.md)). Parsing and recording happen in the logging callbacks, in a
-  worker thread, after the response.
-- **Unknown means unrecorded.** When the body sent to the provider is unknown, the call is not recorded.
+- **The request path stays cheap.** The pre-call hook only snapshots the provider body: 0.012 ms at 2K prompt tokens and
+  0.41 ms at 100K ([benchmarks](../benchmarks/README.md)). The hook that sees the client's usage runs before LiteLLM
+  returns the response, so it only reads the usage. Every ledger write, and all parsing, happens on one writer thread,
+  so neither LiteLLM's event loop nor a response ever waits on the ledger file.
+- **Unknown means unrecorded.** When the body sent to the provider is unknown, a successful call is not recorded; a
+  failed one is recorded as a failure, since it cached nothing either way.
 - **Bounded memory.** Snapshots of calls that never complete are dropped after 10 minutes, or beyond 10,000 pending
   calls.
 

@@ -14,7 +14,7 @@ What one LiteLLM call gives the callback (LiteLLM 1.109.1):
 - the usage the client is sent: the post-call hooks. Streamed chunks pass through untouched, as they arrive.
 
 Recording never changes, delays or breaks a response: every hook is wrapped, and a failure is logged once and skipped.
-When the body sent to the provider is unknown, nothing is recorded.
+When the body sent to the provider is unknown, a successful call is not recorded (a failed one is, as a failure).
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -79,6 +80,8 @@ def provider_format(provider: str, body: dict[str, Any], api_base: str = "") -> 
 def provider_kind(provider: str, fmt: str) -> str:
     if provider in ENGINES:
         return "engine"
+    if provider == "bedrock":  # Anthropic bodies through InvokeModel are still Bedrock: its prices and rules
+        return "bedrock"
     return {"anthropic": "anthropic", "converse": "bedrock", "gemini": "gemini"}.get(fmt, "openai")
 
 
@@ -115,9 +118,18 @@ class CachehopCallback(_Base):  # type: ignore[misc]
         self._pending: OrderedDict[str, _Pending] = OrderedDict()
         self._lock = threading.Lock()
         self._warned = False
+        # Every ledger write happens on this one thread, never on LiteLLM's event loop, so a slow or locked ledger
+        # file cannot hold up a response.
+        self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cachehop")
+
+    def flush(self) -> None:
+        """Wait until every recording handed to the writer thread so far is in the ledger."""
+        self._writer.submit(lambda: None).result()
 
     def close(self) -> None:
-        """Close the ledger. LiteLLM keeps the handler for the life of the process, so this is for tests and tools."""
+        """Finish pending writes and close the ledger. LiteLLM keeps the handler for the life of the process, so this
+        is for tests and tools."""
+        self._writer.shutdown(wait=True)
         self.ledger.close()
 
     # ------------------------------------------------------------------------------ before the request
@@ -127,7 +139,7 @@ class CachehopCallback(_Base):  # type: ignore[misc]
             call_id = _call_id(kwargs)
             additional = kwargs.get("additional_args") or {}
             body = additional.get("complete_input_dict")
-            if not call_id or not body:
+            if not call_id or not body or not _generation_call(kwargs.get("call_type")):
                 return
             snapshot = body if isinstance(body, str) else json.dumps(body, default=str)
             entry = _Pending(
@@ -148,12 +160,12 @@ class CachehopCallback(_Base):  # type: ignore[misc]
             self._warn(e)
 
     # ------------------------------------------------------------------------------ provider side
-    # The async callbacks parse and record in a worker thread: on a long prompt that is tens of milliseconds of work,
-    # which would otherwise hold LiteLLM's event loop while other requests wait.
+    # The async callbacks parse and record on the writer thread: on a long prompt that is tens of milliseconds of
+    # work, which would otherwise hold LiteLLM's event loop while other requests wait.
     async def async_log_success_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
     ) -> None:
-        await asyncio.to_thread(self._safely, self._record, kwargs, response_obj, start_time, None)
+        await self._on_writer(self._record, kwargs, response_obj, start_time, None)
 
     def log_success_event(self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any) -> None:
         self._safely(self._record, kwargs, response_obj, start_time, None)
@@ -161,16 +173,18 @@ class CachehopCallback(_Base):  # type: ignore[misc]
     async def async_log_failure_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
     ) -> None:
-        await asyncio.to_thread(self._safely, self._record, kwargs, None, start_time, kwargs.get("exception"))
+        await self._on_writer(self._record, kwargs, None, start_time, kwargs.get("exception"))
 
     def log_failure_event(self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any) -> None:
         self._safely(self._record, kwargs, None, start_time, kwargs.get("exception"))
 
     def _record(self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, exception: Any) -> None:
+        call_id = _call_id(kwargs) or str(id(kwargs))
+        with self._lock:
+            pending = self._pending.pop(call_id, None)
         client_fmt = CALL_FORMAT.get(str(kwargs.get("call_type")))
         if client_fmt is None:
             return  # embeddings, images, ...: not a prompt-cache call
-        call_id = _call_id(kwargs) or str(id(kwargs))
         litellm_params = kwargs.get("litellm_params") or {}
         request = litellm_params.get("proxy_server_request") or {}
         client_body = request.get("body") if isinstance(request.get("body"), dict) else None
@@ -179,12 +193,10 @@ class CachehopCallback(_Base):  # type: ignore[misc]
             if kwargs.get("tools"):
                 client_body["tools"] = kwargs["tools"]
 
-        with self._lock:
-            pending = self._pending.pop(call_id, None)
         provider = str(kwargs.get("custom_llm_provider") or litellm_params.get("custom_llm_provider") or "")
         provider_body: dict[str, Any] | None = None
         api_base = ""
-        if pending is not None:
+        if pending is not None and pending.body:
             provider_body = _loads(pending.body)
             provider, api_base = pending.provider or provider, pending.api_base
             if isinstance(provider_body, dict) and "model" not in provider_body:
@@ -225,17 +237,28 @@ class CachehopCallback(_Base):  # type: ignore[misc]
             status=status,
             error=error,
         )
-        self.ledger.record(turn, attempts=pending.attempts if pending else 1)
+        attempts = pending.attempts if pending else 1
+        self.ledger.record(turn, attempts=attempts)
         self.ledger.record_bodies(call_id, {"client": client_body, "provider": provider_body})
+        if exception is not None and pending is not None:
+            # LiteLLM may retry a failed call under the same id: keep its attempt count (without the body) so the
+            # retry's pre-call hook counts on from it
+            with self._lock:
+                self._pending[call_id] = _Pending(
+                    time.monotonic(), pending.provider, pending.api_base, pending.model, "", attempts
+                )
 
     # ------------------------------------------------------------------------------ what the client is sent
     async def async_post_call_success_hook(self, data: Any, user_api_key_dict: Any, response: Any) -> Any:
+        """Runs before LiteLLM returns the response, so it only reads the usage and hands the write to the writer."""
         try:
             call_id = str((data or {}).get("litellm_call_id") or "")
-            fmt = CALL_FORMAT.get(str((data or {}).get("call_type") or "")) or _request_format(data)
+            call_type = (data or {}).get("call_type")
+            fmt = CALL_FORMAT.get(str(call_type or "")) or _request_format(data)
             body = _as_dict(response)
-            if call_id and isinstance(body, dict):
-                self.ledger.record_client_usage(call_id, usage_from_response(fmt, body))
+            if call_id and _generation_call(call_type) and isinstance(body, dict):
+                usage = usage_from_response(fmt, body)
+                self._writer.submit(self._safely, self.ledger.record_client_usage, call_id, usage)
         except Exception as e:
             self._warn(e)
         return response
@@ -256,7 +279,7 @@ class CachehopCallback(_Base):  # type: ignore[misc]
         try:
             usage = collector.usage()
             if call_id and usage is not None:
-                self.ledger.record_client_usage(call_id, usage)
+                self._writer.submit(self._safely, self.ledger.record_client_usage, call_id, usage)
         except Exception as e:
             self._warn(e)
 
@@ -276,10 +299,16 @@ class CachehopCallback(_Base):  # type: ignore[misc]
         except Exception as e:  # recording must never break the gateway
             self._warn(e)
 
+    async def _on_writer(self, fn: Callable[..., None], *args: Any) -> None:
+        await asyncio.wrap_future(self._writer.submit(self._safely, fn, *args))
+
     def _warn(self, e: Exception) -> None:
+        """Log the first failure as a warning and later ones at debug level; the call is skipped, recording goes on."""
         if not self._warned:
             self._warned = True
-            log.warning("cachehop: recording failed once and is skipped from now on silently: %r", e)
+            log.warning("cachehop: could not record a call; it is skipped (further failures log at debug level): %r", e)
+        else:
+            log.debug("cachehop: could not record a call: %r", e)
 
 
 class _StreamUsage:
@@ -316,6 +345,11 @@ class _StreamUsage:
 
 
 # ---------------------------------------------------------------------------------------------- helpers
+def _generation_call(call_type: Any) -> bool:
+    """False for calls that are not prompt-cache traffic (embeddings, images, ...). An unknown call type is kept."""
+    return not call_type or str(call_type) in CALL_FORMAT
+
+
 def _call_id(kwargs: dict[str, Any]) -> str:
     return str(kwargs.get("litellm_call_id") or (kwargs.get("litellm_params") or {}).get("litellm_call_id") or "")
 

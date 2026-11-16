@@ -116,7 +116,7 @@ class Ledger:
     # ------------------------------------------------------------------------------------------ writes
     def record(self, turn: Turn, *, attempts: int = 1) -> None:
         """Record a turn's observations. Client usage already recorded for this call is kept unless the turn has its
-        own."""
+        own, and a failed attempt never replaces a recorded success."""
         with self._lock, _Transaction(self._db) as cur:
             client_prompt = _encode_prompt(cur, turn.client.prompt)
             provider_prompt = _encode_prompt(cur, turn.provider.prompt) if turn.provider else None
@@ -133,6 +133,8 @@ class Ledger:
                   client_usage = COALESCE(excluded.client_usage, calls.client_usage),
                   status = excluded.status, error = excluded.error,
                   attempts = MAX(calls.attempts, excluded.attempts), recorded_at = excluded.recorded_at
+                WHERE NOT (COALESCE(calls.status, 0) BETWEEN 200 AND 399
+                           AND COALESCE(excluded.status, 0) NOT BETWEEN 200 AND 399)
                 """,
                 (
                     turn.id,
@@ -179,8 +181,10 @@ class Ledger:
         """Delete calls recorded before `before` (unix seconds) and the blocks no other call uses. Returns the number of
         calls deleted."""
         with self._lock, _Transaction(self._db) as cur:
-            cur.execute("DELETE FROM bodies WHERE call_id IN (SELECT call_id FROM calls WHERE t < ?)", (before,))
-            deleted = cur.execute("DELETE FROM calls WHERE t < ?", (before,)).rowcount
+            # a row holding only a client's usage has no start time, so its recording time stands in
+            old = "COALESCE(t, recorded_at) < ?"
+            cur.execute(f"DELETE FROM bodies WHERE call_id IN (SELECT call_id FROM calls WHERE {old})", (before,))
+            deleted = cur.execute(f"DELETE FROM calls WHERE {old}", (before,)).rowcount
             used_runs: set[int] = set()
             for (encoded,) in cur.execute(
                 "SELECT client_prompt FROM calls UNION ALL SELECT provider_prompt FROM calls"
@@ -201,7 +205,10 @@ class Ledger:
 
     # ------------------------------------------------------------------------------------------ reads
     def turns(self, *, since: float | None = None, session: str | None = None) -> list[Turn]:
-        """Every complete turn, oldest first. `session` is a stored session key or the raw session id."""
+        """Every complete turn, oldest first. `session` is a stored session key or the raw session id.
+
+        Turns before `since` are left out, and with them the parents of some later turns: to report on a time window,
+        attribute every turn and filter the results, as `cachehop report --since` does."""
         query = (
             "SELECT call_id, t, session, gateway, provider_kind, client_prompt, provider_prompt, provider_usage, "
             "client_usage, status, error FROM calls WHERE client_prompt IS NOT NULL"

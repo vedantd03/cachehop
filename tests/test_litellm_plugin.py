@@ -73,6 +73,7 @@ def _call(
 
 
 def _verdicts(plugin: CachehopCallback) -> list[str]:
+    plugin.flush()
     tracker = Tracker()
     return [tracker.add(t).cause for t in plugin.ledger.turns()]
 
@@ -152,6 +153,7 @@ def test_client_usage_before_or_after_the_success_event(make_plugin):
     _call(plugin, "c2", [U1, A1, U2], {"input_tokens": 30, "cache_read_input_tokens": 900}, at=5)
     response = asyncio.run(plugin.async_post_call_success_hook({"litellm_call_id": "c2"}, None, told))
     assert response is told
+    plugin.flush()
     turns = plugin.ledger.turns()
     assert [t.client.usage.total if t.client.usage else None for t in turns] == [2000, 2000]
     tracker = Tracker()
@@ -168,7 +170,9 @@ def _drain(plugin: CachehopCallback, chunks: list[Any], request: dict) -> list[A
     async def run() -> list[Any]:
         return [c async for c in plugin.async_post_call_streaming_iterator_hook(None, _stream(chunks), request)]
 
-    return asyncio.run(run())
+    out = asyncio.run(run())
+    plugin.flush()
+    return out
 
 
 def test_streamed_bytes_pass_through_and_usage_is_read_from_head_and_tail(make_plugin):
@@ -243,7 +247,8 @@ def test_a_failing_hook_never_raises(make_plugin, caplog):
     _call(plugin, "c2", [U1], {"input_tokens": 10})
     asyncio.run(plugin.async_post_call_success_hook({"litellm_call_id": "c1"}, None, {"usage": {"prompt_tokens": 1}}))
     assert _drain(plugin, [b"data: x\n\n"], {"litellm_call_id": "c1"}) == [b"data: x\n\n"]
-    assert len([r for r in caplog.records if "recording failed" in r.message]) == 1
+    warnings = [r for r in caplog.records if "could not record" in r.message and r.levelname == "WARNING"]
+    assert len(warnings) == 1
 
 
 def test_shared_handler_uses_the_environment(tmp_path, monkeypatch):
@@ -262,7 +267,7 @@ def test_shared_handler_uses_the_environment(tmp_path, monkeypatch):
     [
         ("anthropic", {"messages": []}, ("anthropic", "anthropic")),
         ("bedrock", {"messages": [], "inferenceConfig": {}}, ("converse", "bedrock")),
-        ("bedrock", {"anthropic_version": "bedrock-2023-05-31", "messages": []}, ("anthropic", "anthropic")),
+        ("bedrock", {"anthropic_version": "bedrock-2023-05-31", "messages": []}, ("anthropic", "bedrock")),
         ("gemini", {"contents": []}, ("gemini", "gemini")),
         ("openai", {"input": []}, ("responses", "openai")),
         ("azure", {"messages": []}, ("chat", "openai")),
@@ -287,3 +292,68 @@ def test_async_callbacks_record_off_the_event_loop(make_plugin, monkeypatch):
 
     loop_thread = asyncio.run(run())
     assert len(threads) == 2 and loop_thread not in threads
+
+
+# ------------------------------------------------------------------- the writer thread, snapshots, retries and failures
+def test_a_locked_ledger_does_not_hold_the_response(make_plugin, tmp_path):
+    """The post-call hook runs before LiteLLM returns the response; it must not wait for the ledger."""
+    import sqlite3
+    import time
+
+    plugin = make_plugin()
+    blocker = sqlite3.connect(str(tmp_path / "ledger.db"), isolation_level=None)
+    blocker.execute("BEGIN IMMEDIATE")  # another worker holds the write lock
+    try:
+        told = {"usage": {"prompt_tokens": 10}}
+        start = time.perf_counter()
+        response = asyncio.run(plugin.async_post_call_success_hook({"litellm_call_id": "c1"}, None, told))
+        assert response is told
+        assert time.perf_counter() - start < 0.5
+    finally:
+        blocker.execute("ROLLBACK")
+        blocker.close()
+    plugin.flush()
+    assert plugin.ledger.stats()["calls"] == 1
+
+
+def test_non_generation_calls_leave_no_snapshot_and_no_row(make_plugin):
+    plugin = make_plugin(max_pending=2)
+    for i in range(5):
+        plugin.log_pre_api_call("m", [], _kwargs(f"e{i}", {"input": "x"}, {"input": "x"}, call_type="aembedding"))
+    assert list(plugin._pending) == []
+    data = {"litellm_call_id": "e0", "call_type": "aembedding"}
+    asyncio.run(plugin.async_post_call_success_hook(data, None, {"usage": {"prompt_tokens": 3}}))
+    plugin.flush()
+    assert plugin.ledger.stats()["calls"] == 0
+
+
+def test_a_skipped_call_releases_its_snapshot(make_plugin):
+    plugin = make_plugin()
+    kwargs = _kwargs("c1", chat_body([U1]), anthropic_body([U1]), call_type="")
+    plugin.log_pre_api_call("m", [], kwargs)  # call type unknown at pre-call: kept
+    plugin.log_success_event(kwargs, None, START, None)  # and unrecordable at success: released
+    assert list(plugin._pending) == []
+
+
+def test_a_retry_after_a_logged_failure_counts_and_succeeds(make_plugin):
+    plugin = make_plugin()
+    kwargs = _kwargs("c1", chat_body([U1]), anthropic_body([U1]), usage={"input_tokens": 10})
+    plugin.log_pre_api_call("m", [], kwargs)
+    plugin.log_failure_event({**kwargs, "exception": _ProviderError("overloaded")}, None, START, None)
+    plugin.log_pre_api_call("m", [], kwargs)
+    plugin.log_success_event(kwargs, None, START, None)
+    row = plugin.ledger._db.execute("SELECT status, attempts FROM calls WHERE call_id = 'c1'").fetchone()
+    assert row == (200, 2)
+
+
+def test_a_late_failure_does_not_replace_a_success(make_plugin):
+    plugin = make_plugin()
+    kwargs = _kwargs("c1", chat_body([U1]), anthropic_body([U1]), usage={"input_tokens": 10})
+    plugin.log_pre_api_call("m", [], kwargs)
+    plugin.log_success_event(kwargs, None, START, None)
+    plugin.log_failure_event({**kwargs, "exception": _ProviderError("overloaded")}, None, START, None)
+    assert plugin.ledger.turns()[0].status == 200
+
+
+def test_bedrock_invoke_is_bedrock(make_plugin):
+    assert provider_kind("bedrock", "anthropic") == "bedrock"

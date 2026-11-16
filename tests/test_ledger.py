@@ -6,6 +6,7 @@ import multiprocessing
 import os
 import stat
 import sys
+import time
 
 import pytest
 
@@ -150,3 +151,10 @@ def test_turns_from_several_worker_processes_pair_at_report_time(tmp_path):
     causes = [tracker.add(t).cause for t in loaded]
     assert causes.count("first_turn") == 4
     assert causes.count("hit") == 16
+
+
+def test_prune_removes_rows_that_only_hold_client_usage(tmp_path):
+    with Ledger(tmp_path / "ledger.db") as ledger:
+        ledger.record_client_usage("orphan", parse_usage("chat", {"prompt_tokens": 5}))
+        assert ledger.prune(before=time.time() + 1) == 1
+        assert ledger.stats()["calls"] == 0

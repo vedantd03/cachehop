@@ -7,9 +7,9 @@ LiteLLM-shaped arguments. Each run is a series of 10-turn coding-agent conversat
 
 | Cost | Where it runs | 2K-token prompts | 100K-token prompts |
 | --- | --- | --- | --- |
-| pre-call hook (snapshot of the provider body) | request path, before the provider is called | 0.013 ms median, 0.018 ms p95 | 0.42 ms median, 0.44 ms p95 |
-| logging (parse both sides, write the ledger) | after the response, in a worker thread | 0.94 ms median, 1.3 ms p95 | 30 ms median, 31 ms p95 |
-| streaming hook | per chunk passed through | 1.0 µs | 1.0 µs |
+| pre-call hook (snapshot of the provider body) | request path, before the provider is called | 0.012 ms median, 0.018 ms p95 | 0.41 ms median, 0.41 ms p95 |
+| logging (parse both sides, write the ledger) | after the response, on the plugin's writer thread | 0.83 ms median, 1.2 ms p95 | 30 ms median, 30 ms p95 |
+| streaming hook | per chunk passed through | 1.1 µs | 1.0 µs |
 
 Measured on 16 Nov 2026 with cachehop 0.1.0, Python 3.12.16, on an Apple-silicon Mac (Darwin arm64); the raw numbers are
 in `2026-11-16-plugin-overhead.json`.
