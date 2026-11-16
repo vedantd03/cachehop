@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -153,3 +154,10 @@ def test_causes_and_prices(capsys):
 
 def test_empty_summary_renders():
     assert render_text(summarize([])) == "no turns recorded"
+
+
+def test_causes_doc_is_current(capsys):
+    """docs/CAUSES.md is generated from the catalogue; regenerate it with `cachehop causes --markdown`."""
+    code, out = run(capsys, "causes", "--markdown")
+    assert code == 0
+    assert out == (Path(__file__).parent.parent / "docs" / "CAUSES.md").read_text(encoding="utf-8")

@@ -111,7 +111,7 @@ def render_text(summary: dict[str, Any]) -> str:
     )
     if summary["errors"]:
         out.append(f"{summary['errors']} provider error(s) excluded")
-    lost = f"tokens not read because of a fixable cause: {summary['lost_tokens']:,}"
+    lost = f"tokens that could have been read and were not: {summary['lost_tokens']:,}"
     if summary["lost_usd"] is not None:
         lost += f" (at least ${summary['lost_usd']:.4f} at list prices checked {summary['prices_checked']})"
     out.append(lost)
