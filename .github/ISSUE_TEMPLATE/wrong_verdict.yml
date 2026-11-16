@@ -1,0 +1,37 @@
+name: Wrong verdict
+description: cachehop blamed the wrong hop or named the wrong cause.
+labels: ["verdict"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for checking cachehop's work. **Do not paste prompts, API keys or request bodies with private content.**
+        Hashes, sizes, roles, usage numbers and `cachehop report --turns --json` output are safe to share.
+  - type: input
+    id: version
+    attributes:
+      label: cachehop version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: route
+    attributes:
+      label: Gateway, version and route
+      placeholder: "LiteLLM 1.109.1, Chat client -> Claude"
+    validations:
+      required: true
+  - type: textarea
+    id: reported
+    attributes:
+      label: What cachehop reported
+      description: The turn's where, cause, read, expected and divergence lines.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you believe happened, and your evidence
+      description: For example, what the raw request bodies or the provider's usage show.
+    validations:
+      required: true

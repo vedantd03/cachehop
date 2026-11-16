@@ -1,0 +1,29 @@
+name: Bug report
+description: Something crashed, failed to install, or misbehaved.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Do not paste prompts, API keys or request bodies with private content.**"
+  - type: input
+    id: version
+    attributes:
+      label: cachehop version, Python version and OS
+      placeholder: "0.1.0, Python 3.12, Ubuntu 24.04"
+    validations:
+      required: true
+  - type: input
+    id: litellm
+    attributes:
+      label: LiteLLM version, if the plugin is involved
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      render: shell

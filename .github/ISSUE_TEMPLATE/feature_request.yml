@@ -1,0 +1,15 @@
+name: Feature request
+description: A gateway, wire format, provider or report cachehop should support.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need, and why
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Documentation or recorded behaviour of the gateway or provider involved, with versions and dates.
