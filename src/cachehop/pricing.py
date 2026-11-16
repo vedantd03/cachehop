@@ -1,0 +1,109 @@
+"""What a cache miss cost in money, from a dated, versioned price table.
+
+The bundled table (cachehop/data/prices.json) holds first-party list prices, each read from the provider's pricing page
+on the date in its `checked` field. A model the table does not know gets no cost rather than a guess. Point
+CACHEHOP_PRICES at a file with the same schema to use your own prices (a cloud platform's, or a negotiated contract's).
+
+A missed read is priced at the difference between the input price and the cache-read price. That is a lower bound: a
+missed prefix is usually written to the cache again, at a premium this does not count.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from importlib.resources import files
+from typing import Any
+
+__all__ = ["Price", "PriceTable", "miss_cost"]
+
+# Which provider kinds a source's prices apply to. Bedrock and self-hosted engines are not in the bundled table.
+_SOURCE_KINDS = {"anthropic": ("anthropic",), "openai": ("openai",), "gemini": ("gemini",)}
+
+
+@dataclass(frozen=True, slots=True)
+class Price:
+    """USD per million tokens."""
+
+    match: str
+    source: str
+    input: float
+    cache_read: float
+    cache_write: dict[str, float] = field(default_factory=dict)  # cache lifetime ("5m", "1h", "30m", "12h") -> price
+    max_prompt_tokens: int | None = None  # this tier applies up to this prompt size
+    valid_from: date | None = None
+    valid_until: date | None = None
+
+
+class PriceTable:
+    def __init__(self, data: dict[str, Any]) -> None:
+        if data.get("schema") != 1:
+            raise ValueError(f"unsupported price table schema {data.get('schema')!r}")
+        self.checked = str(data.get("checked", ""))
+        self.currency = str(data.get("currency", "USD"))
+        self.sources: dict[str, str] = dict(data.get("sources", {}))
+        self.prices = [_price(entry) for entry in data["models"]]
+
+    @classmethod
+    def load(cls, path: str | None = None) -> PriceTable:
+        """The table at `path`, else at $CACHEHOP_PRICES, else the bundled one."""
+        path = path or os.environ.get("CACHEHOP_PRICES")
+        if path:
+            with open(path, encoding="utf-8") as f:
+                return cls(json.load(f))
+        return cls(json.loads(files("cachehop").joinpath("data/prices.json").read_text(encoding="utf-8")))
+
+    def find(
+        self, model: str, *, kind: str = "", prompt_tokens: int | None = None, at: float | None = None
+    ) -> Price | None:
+        """The price for `model` served by a provider of `kind`, for a prompt of `prompt_tokens` at unix time `at`.
+
+        The longest matching name wins (so claude-sonnet-5-5 beats claude-sonnet-5); among its tiers, the smallest that
+        fits the prompt."""
+        name = _normalise(model)
+        day = datetime.fromtimestamp(at, UTC).date() if at is not None else None
+        candidates = [
+            p
+            for p in self.prices
+            if _normalise(p.match) in name
+            and (not kind or kind in _SOURCE_KINDS.get(p.source, ()))
+            and (day is None or p.valid_from is None or day >= p.valid_from)
+            and (day is None or p.valid_until is None or day <= p.valid_until)
+        ]
+        if not candidates:
+            return None
+        longest = max(len(p.match) for p in candidates)
+        tiers = sorted(
+            (p for p in candidates if len(p.match) == longest),
+            key=lambda p: p.max_prompt_tokens if p.max_prompt_tokens is not None else float("inf"),
+        )
+        for tier in tiers:
+            if tier.max_prompt_tokens is None or prompt_tokens is None or prompt_tokens <= tier.max_prompt_tokens:
+                return tier
+        return tiers[-1]
+
+
+def miss_cost(price: Price | None, lost_tokens: int | None) -> float | None:
+    """USD lost to `lost_tokens` billed as input instead of read from the cache, or None when unknown."""
+    if price is None or lost_tokens is None:
+        return None
+    return lost_tokens * (price.input - price.cache_read) / 1_000_000
+
+
+def _normalise(model: str) -> str:
+    return model.lower().replace(".", "-")
+
+
+def _price(entry: dict[str, Any]) -> Price:
+    return Price(
+        match=str(entry["match"]),
+        source=str(entry["source"]),
+        input=float(entry["input"]),
+        cache_read=float(entry["cache_read"]),
+        cache_write={str(k): float(v) for k, v in entry.get("cache_write", {}).items()},
+        max_prompt_tokens=int(entry["max_prompt_tokens"]) if entry.get("max_prompt_tokens") else None,
+        valid_from=date.fromisoformat(entry["from"]) if entry.get("from") else None,
+        valid_until=date.fromisoformat(entry["until"]) if entry.get("until") else None,
+    )
