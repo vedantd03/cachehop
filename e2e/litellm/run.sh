@@ -28,6 +28,11 @@ ls "$context"/cachehop-*.whl >/dev/null 2>&1 || {
   exit 2
 }
 
+if [ "$(basename "$tool")" = container ]; then
+  container system status >/dev/null 2>&1 || container system start --enable-kernel-install
+  trap 'rm -rf "$context"; container builder stop >/dev/null 2>&1 || true' EXIT  # the builder VM holds ~1 GB
+fi
+
 mkdir -p "$out"
 chmod 777 "$out"  # the run inside writes here as an unprivileged user
 "$tool" build --tag cachehop-e2e-litellm --file "$context/Containerfile" "$context"
