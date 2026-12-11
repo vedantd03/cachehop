@@ -201,8 +201,10 @@ prefix was stable and the gateway's was not, the gateway broke the cache.
 
 - **Recorded traffic.** Seventy runs recorded through nine builds of seven gateways, and directly to the providers as
   controls, ship as test fixtures with their expected verdicts, turn by turn.
-- **The LiteLLM plugin** is tested against the arguments LiteLLM 1.109.1 passes its callbacks, without LiteLLM
-  installed. It has not yet been run end to end inside a LiteLLM deployment.
+- **The LiteLLM plugin** runs inside a LiteLLM 1.109.1 proxy with two workers, against a fake provider, in
+  `e2e/litellm/run.sh`. Chat Completions, Anthropic Messages and Responses calls, streamed or not, with a retry and a
+  rejected call, all get their expected verdicts and LiteLLM's prices; every response is byte for byte the same as
+  from a proxy without the plugin. It has not yet run in production traffic.
 
 ## Limits
 
@@ -236,6 +238,7 @@ public issue.
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 pytest && ruff check . && ruff format --check . && mypy
+e2e/litellm/run.sh              # the plugin inside a real LiteLLM, in a container (Apple's container or Docker)
 ```
 
 The core (`formats`, `usage`, `diff`, `attribute`, `tracker`) is pure functions with no I/O and no dependencies. A

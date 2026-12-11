@@ -1,0 +1,15 @@
+# LiteLLM 1.109.1 and the cachehop wheel, isolated: every dependency pinned by hash, wheels only (no build scripts
+# run), and the run itself as an unprivileged user. Built and run by run.sh.
+FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY requirements.txt /e2e/requirements.txt
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /e2e/requirements.txt
+COPY cachehop-*.whl /e2e/
+RUN pip install --no-cache-dir --no-deps /e2e/cachehop-*.whl
+COPY fake_provider.py check.py /e2e/
+
+RUN useradd --create-home e2e && mkdir -p /out && chown e2e /out
+USER e2e
+WORKDIR /e2e
+CMD ["python", "/e2e/check.py"]

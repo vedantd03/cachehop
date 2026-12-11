@@ -451,9 +451,13 @@ def _gateway_price(kwargs: dict[str, Any], prompt_tokens: int | None) -> Price |
     read_cost = _tiered(info, "cache_read_input_token_cost", prompt_tokens)
     if input_cost is None or read_cost is None:
         return None
-    writes = {ttl: cost * _PER_MILLION for ttl, key in _WRITE_PRICES if (cost := _tiered(info, key, prompt_tokens))}
-    model = str(info.get("key") or logged.get("model") or "")
-    return Price(model, "gateway", input_cost * _PER_MILLION, read_cost * _PER_MILLION, writes)
+    writes = {ttl: _per_million(cost) for ttl, key in _WRITE_PRICES if (cost := _tiered(info, key, prompt_tokens))}
+    model = str(logged.get("model") or info.get("key") or "")  # the map key is a hash for custom-priced deployments
+    return Price(model, "gateway", _per_million(input_cost), _per_million(read_cost), writes)
+
+
+def _per_million(per_token: float) -> float:
+    return round(per_token * _PER_MILLION, 9)  # 1e-7 per token is 0.1, not 0.09999999999999999
 
 
 def _tiered(info: dict[str, Any], key: str, prompt_tokens: int | None) -> float | None:
