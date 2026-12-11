@@ -21,7 +21,11 @@ The rules run in order and the first that applies decides:
     11. the newest breakpoint was beyond the provider's lookback -> provider / lookback_exceeded
     12. the reusable part was below the provider minimum        -> provider / below_minimum
     13. the client's prompt_cache_key was not forwarded         -> gateway_dropped_cache_key
-    14. otherwise                                               -> provider / not_read (inferred, never observed)
+    14. the provider side was not recorded                      -> unknown / no_provider_side
+    15. otherwise                                               -> provider / not_read (inferred, never observed)
+
+A turn recorded on the client side only, or whose previous turn was, is compared on the client side only: client
+causes still show, and a miss the client did not cause cannot be pinned on the gateway or the provider.
 """
 
 from __future__ import annotations
@@ -159,11 +163,16 @@ class _Context:
     prev_total: int | None
     gap: float | None
     flags: list[Flag]
+    one_sided: bool  # the provider side of this turn or the previous one was not recorded
 
     @classmethod
     def build(cls, prev: Turn, cur: Turn, kind: str, flags: list[Flag]) -> _Context:
+        one_sided = cur.provider is None or prev.provider is None
         provider = cur.provider or Side(cur.client.prompt, cur.client.usage)
         prev_provider = prev.provider or Side(prev.client.prompt, prev.client.usage)
+        if one_sided:  # compare like with like: a client prompt against a provider prompt would invent a divergence
+            provider = Side(cur.client.prompt, provider.usage)
+            prev_provider = Side(prev.client.prompt, prev_provider.usage)
         pp, cp = prev_provider.prompt, provider.prompt
         pdiv = first_divergence(pp, cp)
         usage, prev_usage = provider.usage, prev_provider.usage
@@ -204,6 +213,7 @@ class _Context:
             prev_total=prev_total,
             gap=gap,
             flags=flags,
+            one_sided=one_sided,
         )
 
     @property
@@ -224,7 +234,7 @@ class _Context:
             total=self.total,
             lost_tokens=lost,
             client_div=describe(self.cdiv),
-            provider_div=describe(self.pdiv),
+            provider_div="not recorded" if self.one_sided else describe(self.pdiv),
             secondary=secondary or [],
             flags=self.flags,
         )
@@ -383,6 +393,15 @@ def _dropped_cache_key(c: _Context) -> Verdict | None:
     return c.verdict("gateway", "gateway_dropped_cache_key", evidence, lost=c.lost)
 
 
+def _no_provider_side(c: _Context) -> Verdict | None:
+    if not c.one_sided:
+        return None
+    evidence = "the client's prefix was stable and nothing was read; the provider side was not recorded"
+    if c.gap is not None:
+        evidence += f"; gap {c.gap:.0f}s"
+    return c.verdict("unknown", "no_provider_side", evidence, lost=c.lost)
+
+
 def _not_read(c: _Context) -> Verdict:
     evidence = (
         "both prefixes stable, caching requested, nothing read: routing or eviction at the provider "
@@ -410,6 +429,7 @@ _RULES: tuple[Callable[[_Context], Verdict | None], ...] = (
     _lookback,
     _below_minimum,
     _dropped_cache_key,
+    _no_provider_side,
     _not_read,
 )
 

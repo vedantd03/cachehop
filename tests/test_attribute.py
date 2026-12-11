@@ -301,6 +301,30 @@ def test_provider_not_read_is_inferred():
     assert v.inferred and "inferred" in v.evidence
 
 
+def test_a_miss_without_the_provider_side_blames_no_one():
+    prev = make_turn(1, anthropic_body([U1]), "anthropic", client_usage=anthropic_usage(10, 0, 900))
+    cur = make_turn(2, anthropic_body([U1, A1, U2]), "anthropic", client_usage=anthropic_usage(930), t=10.0)
+    v = attribute(prev, cur)
+    assert (v.where, v.cause, v.provider_div) == ("unknown", "no_provider_side", "not recorded")
+    assert v.lost_tokens and v.lost_tokens > 0
+
+
+def test_one_side_still_shows_client_causes():
+    edited = dict(TOOL_ANTHROPIC, description="Read a file, then summarise it.")
+    prev = make_turn(1, anthropic_body([U1]), "anthropic", client_usage=anthropic_usage(10, 0, 900))
+    cur = make_turn(2, anthropic_body([U1, A1, U2], tools=(edited,)), "anthropic", client_usage=anthropic_usage(930))
+    assert attribute(prev, cur).cause == "client_tools_changed"
+
+
+def test_a_parent_without_its_provider_side_is_compared_on_the_client_side():
+    """A client prompt against a provider prompt would look like the gateway moved the late system message."""
+    m1, m2 = [U1, A1, LATE, U2], [U1, A1, LATE, U2, A1, U2]
+    prev = make_turn(1, chat_body(m1), "chat", client_usage=None)
+    cur = make_turn(2, chat_body(m2), "chat", hoisted(m2), provider_usage=anthropic_usage(60, 0, 900))
+    v = attribute(prev, cur)
+    assert v.where != "gateway" and v.provider_div == "not recorded"
+
+
 def test_provider_minimums_and_ttls():
     assert min_tokens("anthropic", "claude-opus-4-5-20251101") == 4096
     assert min_tokens("anthropic", "claude-opus-4.7") == 2048

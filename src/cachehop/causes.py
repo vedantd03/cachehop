@@ -7,7 +7,7 @@ from typing import Literal
 
 __all__ = ["CAUSES", "FLAG_DESCRIPTIONS", "WHERE", "Cause", "Where"]
 
-Where = Literal["none", "first", "error", "client", "gateway", "provider"]
+Where = Literal["none", "first", "error", "client", "gateway", "provider", "unknown"]
 
 WHERE: dict[Where, str] = {
     "none": "the provider read what it could, or nothing can be said",
@@ -16,6 +16,7 @@ WHERE: dict[Where, str] = {
     "client": "the client changed its own prefix, or never asked for caching",
     "gateway": "the client's prefix was stable; the gateway's was not, or it removed what caching needs",
     "provider": "both prefixes were stable and caching was requested, but the provider did not read",
+    "unknown": "the client's prefix was stable, but without the provider side the gateway and the provider look alike",
 }
 
 
@@ -185,6 +186,14 @@ CAUSES: dict[str, Cause] = {
             "provider",
             "nothing in either request explains it; if it persists, check the provider's cache routing options",
             inferred=True,
+        ),
+        Cause(
+            "no_provider_side",
+            "unknown",
+            "the client's prefix was stable and caching was requested, yet nothing was read; what the gateway sent the "
+            "provider was not recorded",
+            "record the provider side too: the LiteLLM plugin does, and a capture can hold each call's provider "
+            "request",
         ),
     )
 }

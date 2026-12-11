@@ -16,7 +16,7 @@ from cachehop.tracker import Tracker
 
 __all__ = ["Row", "attribute_turns", "render_text", "summarize"]
 
-_BLAMED = ("client", "gateway", "provider")
+_BLAMED = ("client", "gateway", "provider", "unknown")
 
 
 @dataclass(slots=True)
