@@ -2,7 +2,12 @@
 
 Every fixture is replayed and checked turn by turn against tests/fixtures/known_answers.json. Each finding is then
 asserted by name on the runs that showed it, so a change that loses one fails here with the finding's name.
-See tests/fixtures/README.md for where the fixtures come from and what was removed from them.
+
+Each runs/*.jsonl.gz holds one run as capture records, one turn per line; corpus.json holds the invented long texts the
+records reference as «SYS1», «CALC» and so on. Runs named live__… went to real providers and carry their token counts;
+the others went to a fake provider whose usage is marked simulated_usage. The request bodies are an invented
+coding-agent conversation as each gateway transformed it; model output, provider ids, headers, URLs and error messages
+were removed. When a rule change alters a verdict on purpose, edit its lines in known_answers.json.
 """
 
 from __future__ import annotations

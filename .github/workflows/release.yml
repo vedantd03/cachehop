@@ -57,16 +57,7 @@ jobs:
         with:
           name: dist
           path: dist/
-      - name: Create the release from the changelog
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          python - "${GITHUB_REF_NAME#v}" > notes.md <<'PY'
-          import re, sys
-          text = open("CHANGELOG.md", encoding="utf-8").read()
-          match = re.search(rf"^## \[{re.escape(sys.argv[1])}\].*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
-          if not match:
-              sys.exit("no changelog section for " + sys.argv[1])
-          print(match.group(1).strip())
-          PY
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes

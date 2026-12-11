@@ -54,10 +54,8 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/vedantd03/cachehop"
-Documentation = "https://github.com/vedantd03/cachehop/tree/main/docs"
 Repository = "https://github.com/vedantd03/cachehop"
 Issues = "https://github.com/vedantd03/cachehop/issues"
-Changelog = "https://github.com/vedantd03/cachehop/blob/main/CHANGELOG.md"
 
 [project.scripts]
 cachehop = "cachehop.cli:main"

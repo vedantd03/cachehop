@@ -11,7 +11,7 @@ plugin's hooks with LiteLLM-shaped kwargs and recorded into a fresh ledger. Thre
   background task, so it costs CPU and event-loop time but does not delay the response.
 - per chunk: the streaming hook's work for each chunk it passes through.
 
-LiteLLM's own cost of invoking callbacks is not included; measuring that needs LiteLLM, run isolated (docs/ROADMAP.md).
+LiteLLM's own cost of invoking callbacks is not included; measuring that needs LiteLLM itself.
 """
 
 from __future__ import annotations

@@ -44,6 +44,8 @@ usage the client was told:
   double_count x5: the client was told a prompt total that counts cached tokens twice
 ```
 
+`cachehop demo --turns` lists every turn with what changed on each side of the gateway.
+
 ## Use it with LiteLLM
 
 Install cachehop into the environment LiteLLM runs in (it has no dependencies of its own), then add one line to the
@@ -52,20 +54,49 @@ proxy configuration:
 ```yaml
 # config.yaml
 litellm_settings:
-  callbacks: cachehop.litellm_plugin.handler   # ledger: $CACHEHOP_DB, default ./cachehop.db
+  callbacks: cachehop.litellm_plugin.handler
 ```
+
+Report on what it recorded:
 
 ```bash
 cachehop report                 # what broke the cache, by cause, gateway and route
 cachehop report --turns         # turn by turn
 cachehop report --since 24h --json
+cachehop prune --older-than 30d # keep the ledger small
 ```
 
-The plugin records every call shape agents send: Chat Completions, Anthropic Messages (what Claude Code sends) and
-Responses (what Codex sends), streamed or not, including provider errors and retries. Recording never changes a
-response and adds well under a millisecond to a request ([benchmarks](benchmarks/README.md)). Verdicts are computed when
-you ask for a report, so a LiteLLM with several workers is attributed as one.
-[docs/LITELLM.md](docs/LITELLM.md) has the details.
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CACHEHOP_DB` | `./cachehop.db` | Where the ledger is written. Every worker can share one file. |
+| `CACHEHOP_STORE_BODIES` | unset | `1` also stores raw request bodies, for debugging. This stores prompt text. |
+| `CACHEHOP_PRICES` | bundled table | A price table to use when reporting. |
+
+To use the LiteLLM SDK without the proxy, register an instance:
+
+```python
+import litellm
+from cachehop.litellm_plugin import CachehopCallback
+
+litellm.callbacks = [CachehopCallback("cachehop.db")]
+```
+
+What the plugin records:
+
+- **Calls:** Chat Completions, Anthropic Messages (what Claude Code sends) and Responses (what Codex sends), streamed or
+  not. Embeddings, images and other call types are ignored.
+- **Both requests:** the body the client sent, and the body LiteLLM sent the provider, snapshotted before it went out.
+- **Both usages:** what the provider reported, and what LiteLLM told the client. On streamed calls the provider's usage
+  is LiteLLM's own computation, so the usage checks on them are weaker.
+- **Failures and retries:** the HTTP status and the exception's type (never its message), and the number of attempts.
+
+Recording never changes a response: every hook is wrapped, and a failure is logged once and then skipped. The request
+waits only for a snapshot of the provider body, 0.012 ms at 2K prompt tokens and 0.41 ms at 100K. Parsing and ledger
+writes happen on a writer thread after the response, about 30 ms of CPU for a 100K-token request. The raw numbers are
+in `benchmarks/`; `python tools/bench_plugin.py` measures them on your machine.
+
+Verdicts are computed when you ask for a report, so a conversation whose turns land in different LiteLLM workers is
+still paired correctly.
 
 ## Use it with any other gateway
 
@@ -76,11 +107,57 @@ cachehop report --capture calls.jsonl
 cachehop report --pair client.jsonl provider.jsonl     # or one log per side
 ```
 
-The format is in [docs/CAPTURE_FORMAT.md](docs/CAPTURE_FORMAT.md). cachehop reads OpenAI Chat, OpenAI Responses
-(including explicit cache breakpoints), Anthropic Messages (including automatic caching), Gemini `generateContent`
-(including explicit caches) and Bedrock Converse.
+Each line of a capture holds one call, in any order (calls are sorted by time):
 
-## What it reports
+```json
+{
+  "t": 1794513907.08,
+  "gateway": "my-gateway-2.1",
+  "provider_kind": "anthropic",
+  "session": "optional: a conversation or session id",
+  "client": {
+    "path": "/v1/chat/completions",
+    "body": {"model": "...", "messages": [...]},
+    "headers": {"x-session-id": "optional"},
+    "usage": {"prompt_tokens": 3436, "prompt_tokens_details": {"cached_tokens": 3340}}
+  },
+  "provider": {
+    "path": "/v1/messages",
+    "body": {"model": "...", "system": [...], "messages": [...]},
+    "usage": {"input_tokens": 2, "cache_read_input_tokens": 3340, "cache_creation_input_tokens": 94},
+    "status": 200
+  }
+}
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `t` | no | Unix seconds when the call started. Defaults to the line number, which gives order but no gaps. |
+| `gateway` | no | The gateway's name and version, for per-gateway summaries. `--gateway` sets a default. |
+| `provider_kind` | no | `anthropic`, `bedrock`, `openai`, `gemini` or `engine`. Inferred from the provider format when absent; set `engine` for self-hosted models. `--kind` sets a default. |
+| `session` | no | Groups calls into conversations. Otherwise the session comes from the client's headers and body (below). |
+| `id` | no | A call id, shown in turn-by-turn reports. |
+| `client.body`, `provider.body` | `client.body` | The request bodies, as JSON objects or strings. Without a provider side, a call gets client-side verdicts only. |
+| `path` | no | The request path. It decides the wire format, and supplies the model for Gemini and Bedrock. |
+| `fmt` | no | The wire format, when the path cannot say: `anthropic`, `chat`, `responses`, `gemini` or `converse`. |
+| `usage` | no | The usage on that side, in that side's wire format. |
+| `response` | no | Instead of `usage`: the response body, or its server-sent events as text. |
+| `model` | no | The model that served the request, when the body and path name another (a router rewrote it). |
+| `status`, `error` | no | The provider's HTTP status, and an error type. A failed call caches nothing. |
+| `simulated_usage` | no | `true` when the provider's usage is a test double's: it is then used for usage checks only. |
+
+With one log per side, `--pair` matches line *n* of one file with line *n* of the other. Each line is
+`{"t", "path", "body", "response", "headers"}`.
+
+cachehop reads OpenAI Chat, OpenAI Responses (including explicit cache breakpoints), Anthropic Messages (including
+automatic caching), Gemini `generateContent` (including explicit caches) and Bedrock Converse.
+
+**Sessions.** Without a `session` field, a call's conversation is taken from, in order: the headers
+`x-cachehop-session`, `x-session-id`, `session_id`, `x-claude-code-session-id` and `conversation_id`; Claude Code's
+`metadata.user_id`; the `user` field; `prompt_cache_key`. Headers are read for this only, and nothing from a capture
+file is stored.
+
+## Reading a report
 
 | `where` | Meaning | Causes |
 | --- | --- | --- |
@@ -89,9 +166,11 @@ The format is in [docs/CAPTURE_FORMAT.md](docs/CAPTURE_FORMAT.md). cachehop read
 | `provider` | both prefixes were stable and caching was requested | `ttl_expired`, `lookback_exceeded`, `below_minimum`, `not_read` (inferred: routing and eviction cannot be observed) |
 | `none`, `first`, `error` | nothing to blame | `hit`, `no_usage`, `first_turn`, `provider_error` |
 
-Usage-integrity flags are raised alongside: `double_count`, `undercount`, `cached_dropped`, `cached_changed`,
-`write_dropped`, `ttl_split_dropped`, `client_view_differs`, `prompt_mismatch`. Every cause, with what it means and what
-to do about it, is in [docs/CAUSES.md](docs/CAUSES.md) (or run `cachehop causes`).
+Usage checks are reported alongside: `double_count`, `undercount`, `cached_dropped`, `cached_changed`,
+`write_dropped`, `ttl_split_dropped`, `client_view_differs`, `prompt_mismatch`.
+
+`cachehop causes` lists every cause and flag with what it means and what to do about it (`--markdown` for a table,
+`--json` for tools). `cachehop prices` shows the price table, or the price used for a model.
 
 ## How it works
 
@@ -108,18 +187,14 @@ flowchart LR
 Each request is parsed into the blocks the provider renders, in order, and every block is hashed four ways (as sent,
 canonical, with ids masked, with digits masked). Comparing a turn with the previous turn of its conversation on both
 sides of the gateway gives the first block that changed on each side, and what kind of change it was. If the client's
-prefix was stable and the gateway's was not, the gateway broke the cache. [docs/DESIGN.md](docs/DESIGN.md) has the
-rules, in order.
+prefix was stable and the gateway's was not, the gateway broke the cache.
 
 ## How it was checked
 
 - **Recorded traffic.** Seventy runs recorded through nine builds of seven gateways, and directly to the providers as
-  controls, ship as fixtures with their expected verdicts. Each finding is asserted by name in the test suite, on the
-  gateway and route that showed it.
+  controls, ship as test fixtures with their expected verdicts, turn by turn.
 - **The LiteLLM plugin** is tested against the arguments LiteLLM 1.109.1 passes its callbacks, without LiteLLM
   installed. It has not yet been run end to end inside a LiteLLM deployment.
-
-[docs/VALIDATION.md](docs/VALIDATION.md) has the details and versions, and what has not been checked.
 
 ## Limits
 
@@ -128,11 +203,22 @@ rules, in order.
 - Self-hosted engines often report no cached tokens; cachehop then gives structural verdicts only (`no_usage`).
 - Costs use first-party list prices and are a lower bound; a model the price table does not know gets no cost.
 
-## Privacy
+## Privacy and security
 
-The ledger stores hashes, roles, sizes, token counts and verdict inputs. It never stores prompt text, unless you turn on
-`CACHEHOP_STORE_BODIES=1` for debugging. Session ids are stored as hashes, error messages as their type only, and the
-ledger file is created readable by its owner only. See [SECURITY.md](SECURITY.md).
+The LiteLLM plugin runs inside your gateway and sees every request, so it keeps as little as possible:
+
+- **Stored:** per-block hashes, roles (tool names included), sizes and cache markers; model names; token counts; HTTP
+  status codes and error types; session ids as hashes; timestamps and attempt counts.
+- **Not stored:** prompt text, responses, headers, API keys, or error messages (which can echo request content), unless
+  you set `CACHEHOP_STORE_BODIES=1`.
+
+The ledger file is created readable and writable by its owner only. Hashes are not salted, so someone holding a ledger
+can confirm a guess, such as whether a session id was a given value or a block was a well-known public system prompt.
+Treat a ledger as you would the gateway's own logs.
+
+Report a vulnerability privately through
+[GitHub's private vulnerability reporting](https://github.com/vedantd03/cachehop/security/advisories/new), not as a
+public issue.
 
 ## Development
 
@@ -142,8 +228,9 @@ pip install -e ".[dev]"
 pytest && ruff check . && ruff format --check . && mypy
 ```
 
-The core (`formats`, `usage`, `diff`, `attribute`, `tracker`) is pure functions with no I/O and no dependencies. See
-[CONTRIBUTING.md](CONTRIBUTING.md) before changing a verdict rule.
+The core (`formats`, `usage`, `diff`, `attribute`, `tracker`) is pure functions with no I/O and no dependencies. A
+change to a verdict rule needs a test with a known answer; the recorded runs in `tests/fixtures/` are checked turn by
+turn against `tests/fixtures/known_answers.json`.
 
 ## License
 

@@ -1,5 +1,3 @@
 graft tests
-graft docs
 graft benchmarks
-include CHANGELOG.md CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md
 global-exclude __pycache__ *.py[cod]

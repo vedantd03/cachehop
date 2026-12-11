@@ -1,6 +1,6 @@
 """Two-sided captures: what the client sent and what the gateway sent the provider, for any gateway.
 
-The capture format is JSON Lines, one call per line (see docs/CAPTURE_FORMAT.md):
+The capture format is JSON Lines, one call per line (see the README):
 
     {"t": 1794513907.08, "gateway": "my-gateway", "provider_kind": "anthropic",
      "client":   {"path": "/v1/chat/completions", "body": {...}, "headers": {...}, "usage": {...}},

@@ -2,7 +2,7 @@
 
 Nothing here is a measurement. The provider's cache is simulated with Anthropic's documented rules (entries at cache
 markers, a 20-block lookback, a 5-minute lifetime) and the gateway's faults are scripted, so the demo shows what
-cachehop reports, not how any real gateway or provider behaves. See docs/VALIDATION.md for what was measured.
+cachehop reports, not how any real gateway or provider behaves.
 """
 
 from __future__ import annotations
