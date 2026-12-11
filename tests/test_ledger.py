@@ -8,6 +8,7 @@ import sqlite3
 import stat
 import sys
 import time
+from typing import Any
 
 import pytest
 
@@ -122,10 +123,28 @@ def test_prune_removes_old_calls_and_orphaned_blocks(tmp_path):
         assert [tracker.add(t).cause for t in ledger.turns()] == ["first_turn", "hit"]
 
 
-def _write(path: str, turns: list[Turn]) -> None:
+def _write(path: str, turns: list[Turn], start: Any = None) -> None:
+    if start is not None:
+        start.wait()
     with Ledger(path) as ledger:
         for turn in turns:
             ledger.record(turn)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="spawned workers are slow to start on Windows CI")
+def test_workers_starting_together_can_all_create_the_ledger(tmp_path):
+    """Gateway workers start at once and open the same new file; without retries about half of them failed."""
+    path = str(tmp_path / "ledger.db")
+    context = multiprocessing.get_context("spawn")
+    start = context.Barrier(8)
+    workers = [context.Process(target=_write, args=(path, _conversation(f"w{i}", 1), start)) for i in range(8)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=60)
+    assert [w.exitcode for w in workers] == [0] * 8
+    with Ledger(path) as ledger:
+        assert len(ledger.turns()) == 8
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="spawned workers are slow to start on Windows CI")

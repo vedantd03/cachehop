@@ -32,6 +32,7 @@ __all__ = ["SCHEMA_VERSION", "Ledger"]
 
 SCHEMA_VERSION = 2  # 2: calls.price
 _RUN_LENGTH = 32
+_OPEN_PATIENCE = 30.0  # seconds to keep trying while other processes create or upgrade the same ledger
 _CHUNK = 500  # ids per SELECT, well under SQLite's variable limit
 
 _SCHEMA = """
@@ -98,6 +99,20 @@ class Ledger:
             os.close(os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600))  # observations are private by default
         self._lock = threading.Lock()
         self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None, timeout=10.0)
+        deadline = time.monotonic() + _OPEN_PATIENCE
+        while True:
+            try:
+                self._prepare()
+                break
+            except sqlite3.OperationalError as e:
+                # Several gateway workers start at once and open the same new file: switching it to WAL and creating
+                # the tables need it to themselves, and SQLite can refuse without waiting. Every step is idempotent.
+                if ("locked" not in str(e) and "busy" not in str(e)) or time.monotonic() > deadline:
+                    self._db.close()
+                    raise
+                time.sleep(0.05)
+
+    def _prepare(self) -> None:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.executescript(_SCHEMA)

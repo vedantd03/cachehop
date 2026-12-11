@@ -399,3 +399,14 @@ def test_records_the_price_litellm_bills_each_call_at(make_plugin):
     assert small.cache_write == pytest.approx({"5m": 3.75, "1h": 6.0})
     assert (large.input, large.cache_read) == pytest.approx((6.0, 0.6))  # the tier above 200K prompt tokens
     assert prices["unpriced"] is None and prices["no-read-price"] is None
+
+
+def test_a_ledger_that_cannot_be_opened_never_stops_litellm(tmp_path, caplog):
+    """The ledger opens on first use, on the writer thread: LiteLLM starts and serves whatever happens to it."""
+    plugin = CachehopCallback(str(tmp_path / "missing-dir" / "ledger.db"))
+    _call(plugin, "c1", [U1], {"input_tokens": 10})
+    told = {"usage": {"prompt_tokens": 10}}
+    assert asyncio.run(plugin.async_post_call_success_hook({"litellm_call_id": "c1"}, None, told)) is told
+    plugin.flush()
+    assert any("could not record" in r.message for r in caplog.records)
+    plugin.close()

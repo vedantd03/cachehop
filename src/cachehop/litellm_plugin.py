@@ -114,7 +114,9 @@ class CachehopCallback(_Base):  # type: ignore[misc]
             super().__init__()
         if store_bodies is None:
             store_bodies = os.environ.get("CACHEHOP_STORE_BODIES", "") == "1"
-        self.ledger = Ledger(db_path or os.environ.get("CACHEHOP_DB", "cachehop.db"), store_bodies=store_bodies)
+        self.db_path = db_path or os.environ.get("CACHEHOP_DB", "cachehop.db")
+        self.store_bodies = store_bodies
+        self._ledger: Ledger | None = None
         self.gateway = gateway or _gateway_name()
         self.pending_ttl = pending_ttl
         self.max_pending = max_pending
@@ -125,6 +127,14 @@ class CachehopCallback(_Base):  # type: ignore[misc]
         # file cannot hold up a response.
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cachehop")
 
+    @property
+    def ledger(self) -> Ledger:
+        """The ledger, opened on first use by the writer thread, never while LiteLLM starts: a ledger that cannot be
+        opened (another worker is creating it, or the path is not writable) must not stop LiteLLM from starting."""
+        if self._ledger is None:
+            self._ledger = Ledger(self.db_path, store_bodies=self.store_bodies)
+        return self._ledger
+
     def flush(self) -> None:
         """Wait until every recording handed to the writer thread so far is in the ledger."""
         self._writer.submit(lambda: None).result()
@@ -133,7 +143,8 @@ class CachehopCallback(_Base):  # type: ignore[misc]
         """Finish pending writes and close the ledger. LiteLLM keeps the handler for the life of the process, so this
         is for tests and tools."""
         self._writer.shutdown(wait=True)
-        self.ledger.close()
+        if self._ledger is not None:
+            self._ledger.close()
 
     # ------------------------------------------------------------------------------ before the request
     def log_pre_api_call(self, model: Any, messages: Any, kwargs: dict[str, Any]) -> None:
@@ -262,7 +273,7 @@ class CachehopCallback(_Base):  # type: ignore[misc]
             body = _as_dict(response)
             if call_id and _generation_call(call_type) and isinstance(body, dict):
                 usage = usage_from_response(fmt, body)
-                self._writer.submit(self._safely, self.ledger.record_client_usage, call_id, usage)
+                self._writer.submit(self._safely, self._record_client_usage, call_id, usage)
         except Exception as e:
             self._warn(e)
         return response
@@ -283,9 +294,12 @@ class CachehopCallback(_Base):  # type: ignore[misc]
         try:
             usage = collector.usage()
             if call_id and usage is not None:
-                self._writer.submit(self._safely, self.ledger.record_client_usage, call_id, usage)
+                self._writer.submit(self._safely, self._record_client_usage, call_id, usage)
         except Exception as e:
             self._warn(e)
+
+    def _record_client_usage(self, call_id: str, usage: Usage | None) -> None:
+        self.ledger.record_client_usage(call_id, usage)  # on the writer thread, which opens the ledger if need be
 
     # ------------------------------------------------------------------------------ housekeeping
     def _evict(self) -> None:
@@ -477,7 +491,7 @@ def __getattr__(name: str) -> Any:
     if name == "handler":
         if _handler is None:
             _handler = CachehopCallback()
-            ledger = os.path.abspath(_handler.ledger.path)
+            ledger = os.path.abspath(_handler.db_path)
             print(
                 f"cachehop: recording to {ledger}; see what broke the cache with: cachehop report --db {ledger}",
                 file=sys.stderr,
