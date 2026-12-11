@@ -57,7 +57,7 @@ litellm_settings:
   callbacks: cachehop.litellm_plugin.handler
 ```
 
-Report on what it recorded:
+When LiteLLM starts, the plugin prints where it records and the command to report on it. Then:
 
 ```bash
 cachehop report                 # what broke the cache, by cause, gateway and route
@@ -68,7 +68,7 @@ cachehop prune --older-than 30d # keep the ledger small
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `CACHEHOP_DB` | `./cachehop.db` | Where the ledger is written. Every worker can share one file. |
+| `CACHEHOP_DB` | `cachehop.db` in LiteLLM's working directory | Where the ledger is written. Every worker can share one file. |
 | `CACHEHOP_STORE_BODIES` | unset | `1` also stores raw request bodies, for debugging. This stores prompt text. |
 | `CACHEHOP_PRICES` | bundled table | A price table to use when reporting. |
 
@@ -100,7 +100,7 @@ still paired correctly.
 
 ## Use it with any other gateway
 
-Log both sides of each request as JSON Lines, one call per line, and report on the file:
+Log both sides of each request as JSON Lines (plain or gzipped), one call per line, and report on the file:
 
 ```bash
 cachehop report --capture calls.jsonl
@@ -137,7 +137,7 @@ Each line of a capture holds one call, in any order (calls are sorted by time):
 | `provider_kind` | no | `anthropic`, `bedrock`, `openai`, `gemini` or `engine`. Inferred from the provider format when absent; set `engine` for self-hosted models. `--kind` sets a default. |
 | `session` | no | Groups calls into conversations. Otherwise the session comes from the client's headers and body (below). |
 | `id` | no | A call id, shown in turn-by-turn reports. |
-| `client.body`, `provider.body` | `client.body` | The request bodies, as JSON objects or strings. Without a provider side, a call gets client-side verdicts only. |
+| `client.body`, `provider.body` | `client.body` | The request bodies, as JSON objects or strings. Without a provider side, a call gets client-side verdicts only (below). |
 | `path` | no | The request path. It decides the wire format, and supplies the model for Gemini and Bedrock. |
 | `fmt` | no | The wire format, when the path cannot say: `anthropic`, `chat`, `responses`, `gemini` or `converse`. |
 | `usage` | no | The usage on that side, in that side's wire format. |
@@ -148,6 +148,10 @@ Each line of a capture holds one call, in any order (calls are sorted by time):
 
 With one log per side, `--pair` matches line *n* of one file with line *n* of the other. Each line is
 `{"t", "path", "body", "response", "headers"}`.
+
+A line that cannot be read is skipped, and the report lists it with its line number and the reason. A call logged
+without its provider side still shows what the client changed, but a miss the client did not cause is reported as
+`unknown` / `no_provider_side`: without the provider side, the gateway and the provider cannot be told apart.
 
 cachehop reads OpenAI Chat, OpenAI Responses (including explicit cache breakpoints), Anthropic Messages (including
 automatic caching), Gemini `generateContent` (including explicit caches) and Bedrock Converse.
@@ -164,6 +168,7 @@ file is stored.
 | `gateway` | the client's prefix was stable; the gateway's was not, or it removed what caching needs | `gateway_moved_message`, `gateway_dropped_markers`, `gateway_moved_markers`, `gateway_rerendered_message`, `gateway_regenerated_ids`, `gateway_reordered_tools`, `gateway_changed_params`, `gateway_shortened_ttl`, … |
 | `client` | the client changed its own prefix, or never asked for caching | `client_no_markers`, `client_tools_changed`, `client_system_volatile`, `client_history_edited`, `client_params_changed`, … |
 | `provider` | both prefixes were stable and caching was requested | `ttl_expired`, `lookback_exceeded`, `below_minimum`, `not_read` (inferred: routing and eviction cannot be observed) |
+| `unknown` | the client's prefix was stable, but the provider side was not recorded | `no_provider_side` |
 | `none`, `first`, `error` | nothing to blame | `hit`, `no_usage`, `first_turn`, `provider_error` |
 
 Usage checks are reported alongside: `double_count`, `undercount`, `cached_dropped`, `cached_changed`,

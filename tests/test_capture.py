@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 
 import pytest
@@ -89,3 +90,63 @@ def test_paired_logs(tmp_path):
     assert len(turns) == 2
     assert turns[0].provider is not None and turns[1].provider is None
     assert turns[0].provider_kind == "anthropic"
+
+
+def _lines(*records) -> str:
+    return "".join((r if isinstance(r, str) else json.dumps(r)) + "\n" for r in records)
+
+
+def test_gzipped_capture(tmp_path):
+    path = tmp_path / "capture.jsonl.gz"
+    path.write_bytes(gzip.compress(_lines(_record([U1], {"input_tokens": 10}, 0.0)).encode()))
+    assert len(load_capture(str(path))) == 1
+
+
+def test_unreadable_lines_are_skipped_and_named(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    good = _record([U1], {"input_tokens": 10}, 0.0)
+    path.write_text(
+        _lines(
+            good,
+            "{not json",
+            "[1, 2]",
+            {"provider": good["provider"]},
+            {**good, "t": "yesterday"},
+            {"client": {"body": {"foo": 1}}},
+            {"client": {"body": "{oops"}},
+            "",
+            _record([U1, A1, U2], {"input_tokens": 30}, 5.0),
+        ),
+        encoding="utf-8",
+    )
+    problems: list[str] = []
+    turns = load_capture(str(path), problems=problems)
+    assert [t.id for t in turns] == [f"{path}#1", f"{path}#9"]  # ids keep their line numbers
+    assert [p.split(": ", 1)[0] for p in problems] == [f"{path} line {n}" for n in range(2, 8)]
+    assert "not valid JSON" in problems[0] and "got an array" in problems[1] and '"client"' in problems[2]
+    assert "Unix seconds" in problems[3] and "no prompt" in problems[4] and "not JSON" in problems[5]
+
+
+def test_without_a_problem_list_the_first_unreadable_line_raises(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    path.write_text(_lines(_record([U1], {"input_tokens": 10}, 0.0), "null"), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"line 2: expected a JSON object, got null"):
+        load_capture(str(path))
+
+
+def test_a_binary_file_is_refused(tmp_path):
+    path = tmp_path / "capture.jsonl"
+    path.write_bytes(b"\xff\xfe\x00binary")
+    with pytest.raises(ValueError, match="not a text or gzipped"):
+        load_capture(str(path))
+
+
+def test_paired_logs_stay_aligned_after_a_bad_line(tmp_path):
+    client, provider = tmp_path / "client.jsonl", tmp_path / "provider.jsonl"
+    side = {"path": "/v1/messages", "body": anthropic_body([U1])}
+    client.write_text(_lines(side, "{broken", {**side, "t": 7}), encoding="utf-8")
+    provider.write_text(_lines(side, side, {**side, "model": "served-by-line-3"}), encoding="utf-8")
+    problems: list[str] = []
+    turns = load_pairs(str(client), str(provider), problems=problems)
+    assert len(turns) == 2 and len(problems) == 1
+    assert turns[1].provider is not None and turns[1].provider.prompt.model == "served-by-line-3"

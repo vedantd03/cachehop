@@ -185,3 +185,36 @@ def test_price_lookup_uses_todays_price(capsys, monkeypatch):
     monkeypatch.setattr("cachehop.cli.time.time", lambda: datetime(2026, 12, 5, tzinfo=UTC).timestamp())
     code, out = run(capsys, "prices", "gemini-4-carbon", "--json")
     assert code == 0 and json.loads(out)["gemini-4-carbon"]["input"] == 4.0
+
+
+def test_report_explains_a_missing_ledger(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("CACHEHOP_DB", raising=False)
+    assert main(["report"]) == 2
+    err = capsys.readouterr().err
+    assert "no ledger at cachehop.db" in err and "--db PATH" in err and "--capture FILE" in err
+
+
+def test_report_explains_an_empty_ledger(tmp_path, capsys):
+    path = tmp_path / "empty.db"
+    Ledger(str(path)).close()
+    assert main(["report", "--db", str(path)]) == 0
+    captured = capsys.readouterr()
+    assert "has no calls yet" in captured.err and "cachehop.litellm_plugin.handler" in captured.err
+    assert captured.out.strip() == "no turns recorded"
+
+
+def test_report_skips_unreadable_lines_and_says_so(tmp_path, capsys):
+    path = tmp_path / "calls.jsonl"
+    good = {"client": {"path": "/v1/messages", "body": anthropic_body([U1])}}
+    path.write_text(json.dumps(good) + "\n" + "{broken\n" * 7, encoding="utf-8")
+    assert main(["report", "--capture", str(path)]) == 0
+    captured = capsys.readouterr()
+    assert "1 turns in 1 session(s)" in captured.out
+    assert "skipped 7 line(s)" in captured.err and f"{path} line 2: not valid JSON" in captured.err
+    assert "... and 2 more" in captured.err
+
+
+def test_since_explains_what_it_accepts(capsys):
+    assert main(["report", "--capture", "unused.jsonl", "--since", "yesterday"]) == 2
+    assert "not a time: 'yesterday'" in capsys.readouterr().err

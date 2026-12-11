@@ -23,6 +23,7 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -433,5 +434,10 @@ def __getattr__(name: str) -> Any:
     if name == "handler":
         if _handler is None:
             _handler = CachehopCallback()
+            ledger = os.path.abspath(_handler.ledger.path)
+            print(
+                f"cachehop: recording to {ledger}; see what broke the cache with: cachehop report --db {ledger}",
+                file=sys.stderr,
+            )
         return _handler
     raise AttributeError(name)

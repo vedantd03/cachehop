@@ -55,8 +55,12 @@ def _parser() -> argparse.ArgumentParser:
 
     report = sub.add_parser("report", help="attribute recorded traffic and summarise it")
     report.add_argument("--db", help="a ledger written by the LiteLLM plugin (default: $CACHEHOP_DB or cachehop.db)")
-    report.add_argument("--capture", nargs="+", default=[], metavar="FILE", help="two-sided capture files (JSONL)")
-    report.add_argument("--pair", nargs=2, metavar=("CLIENT", "PROVIDER"), help="two logs, one per side (JSONL)")
+    report.add_argument(
+        "--capture", nargs="+", default=[], metavar="FILE", help="two-sided capture files (JSON Lines, may be gzipped)"
+    )
+    report.add_argument(
+        "--pair", nargs=2, metavar=("CLIENT", "PROVIDER"), help="two logs, one per side (JSON Lines, may be gzipped)"
+    )
     report.add_argument("--gateway", default="", help="gateway name for captures that do not say")
     report.add_argument("--kind", default="", help="provider kind for captures that do not say")
     report.add_argument("--since", help="only turns after this: an ISO date or time, or an age such as 7d or 12h")
@@ -95,21 +99,38 @@ def _output_options(p: argparse.ArgumentParser) -> None:
 
 # ---------------------------------------------------------------------------------------------- commands
 def _report(args: argparse.Namespace) -> int:
+    since = _since(args.since)
     groups: list[list[Turn]] = []
+    problems: list[str] = []
     for path in args.capture:
-        groups.append(load_capture(path, gateway=args.gateway, provider_kind=args.kind))
+        groups.append(load_capture(path, gateway=args.gateway, provider_kind=args.kind, problems=problems))
     if args.pair:
-        groups.append(load_pairs(args.pair[0], args.pair[1], gateway=args.gateway, provider_kind=args.kind))
+        client, provider = args.pair
+        groups.append(load_pairs(client, provider, gateway=args.gateway, provider_kind=args.kind, problems=problems))
+    _warn_skipped(problems)
     if args.db or not groups:
         path = args.db or os.environ.get("CACHEHOP_DB", "cachehop.db")
         if not os.path.exists(path):
-            raise ValueError(f"no ledger at {path}; record one with the LiteLLM plugin or pass --capture")
+            raise ValueError(
+                f"no ledger at {path}\n"
+                "  The LiteLLM plugin prints the ledger's path when LiteLLM starts. Pass it with --db PATH or set "
+                "CACHEHOP_DB.\n"
+                "  For another gateway's logs, use --capture FILE."
+            )
         with Ledger(path) as ledger:
-            groups.append(ledger.turns(session=args.session))
+            turns = ledger.turns(session=args.session)
+        if not turns and not args.session:
+            print(
+                f"cachehop: {path} has no calls yet. Check that LiteLLM's config.yaml has\n"
+                "  litellm_settings:\n"
+                "    callbacks: cachehop.litellm_plugin.handler\n"
+                "and that requests have gone through LiteLLM since it started.",
+                file=sys.stderr,
+            )
+        groups.append(turns)
     # A session is a set of whole lanes, so it can be selected before pairing. A time window cannot: a turn inside it
     # needs its parent, which may be older, so every turn is attributed and the window applies to the results.
     groups = [[t for t in g if _in_session(t, args.session)] for g in groups]
-    since = _since(args.since)
     return _emit(groups, args, since=since)
 
 
@@ -218,12 +239,31 @@ def _prune(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------------------------- helpers
+_SHOWN_PROBLEMS = 5
+
+
+def _warn_skipped(problems: list[str]) -> None:
+    if not problems:
+        return
+    print(f"cachehop: skipped {len(problems)} line(s) that could not be read:", file=sys.stderr)
+    for problem in problems[:_SHOWN_PROBLEMS]:
+        print(f"  {problem}", file=sys.stderr)
+    if len(problems) > _SHOWN_PROBLEMS:
+        print(f"  ... and {len(problems) - _SHOWN_PROBLEMS} more", file=sys.stderr)
+
+
 def _since(value: str | None) -> float | None:
     if not value:
         return None
     if _DURATION.match(value):
         return time.time() - _age(value)
-    return datetime.fromisoformat(value).timestamp()
+    try:
+        return datetime.fromisoformat(value).timestamp()
+    except ValueError:
+        raise ValueError(
+            f"not a time: {value!r} (use an age such as 12h or 7d, or a date or time such as 2026-12-01 or "
+            "2026-12-01T09:30)"
+        ) from None
 
 
 def _age(value: str) -> float:

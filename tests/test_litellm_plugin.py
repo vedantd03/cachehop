@@ -251,12 +251,13 @@ def test_a_failing_hook_never_raises(make_plugin, caplog):
     assert len(warnings) == 1
 
 
-def test_shared_handler_uses_the_environment(tmp_path, monkeypatch):
+def test_shared_handler_uses_the_environment(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CACHEHOP_DB", str(tmp_path / "env.db"))
     monkeypatch.setattr(litellm_plugin, "_handler", None)
     handler = litellm_plugin.handler
     assert handler is litellm_plugin.handler
     assert handler.ledger.path == str(tmp_path / "env.db")
+    assert capsys.readouterr().err.count(f"cachehop report --db {tmp_path / 'env.db'}") == 1  # printed once
     handler.close()
     with pytest.raises(AttributeError):
         _ = litellm_plugin.no_such_thing
