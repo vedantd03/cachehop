@@ -26,6 +26,7 @@ class Row:
     turn: Turn
     verdict: Verdict
     cost: float | None  # USD of missed reads, when the model's price is known
+    priced_by: str = ""  # "gateway" (its own price for the call) or "table" (the fallback price table)
 
     @property
     def route(self) -> str:
@@ -48,6 +49,7 @@ class Row:
             "model": self.model,
             **self.verdict.to_dict(),
             "cost_usd": self.cost,
+            "priced_by": self.priced_by or None,
         }
 
 
@@ -58,11 +60,12 @@ def attribute_turns(groups: Iterable[Iterable[Turn]], prices: PriceTable | None 
         tracker = Tracker()
         for turn in sorted(group, key=lambda t: t.t if t.t is not None else 0.0):
             verdict = tracker.add(turn)
-            cost = None
-            if prices is not None and verdict.lost_tokens is not None:
+            price, priced_by = turn.price, "gateway"
+            if price is None and prices is not None:
                 price = prices.find(_turn_model(turn), kind=turn.provider_kind, prompt_tokens=verdict.total, at=turn.t)
-                cost = miss_cost(price, verdict.lost_tokens)
-            rows.append(Row(turn, verdict, cost))
+                priced_by = "table"
+            cost = miss_cost(price, verdict.lost_tokens)
+            rows.append(Row(turn, verdict, cost, priced_by if cost is not None else ""))
     return rows
 
 
@@ -88,6 +91,7 @@ def summarize(rows: list[Row], *, prices: PriceTable | None = None, include_turn
         "lost_tokens": sum(r.verdict.lost_tokens or 0 for r in lost),
         "lost_usd": _money(r.cost for r in lost),
         "unpriced_lost_tokens": sum(r.verdict.lost_tokens or 0 for r in lost if r.cost is None),
+        "priced_by": dict(collections.Counter(r.priced_by for r in lost if r.priced_by)),
         "prices_checked": prices.checked if prices else None,
         "by_cause": _group(ok, lambda r: (r.verdict.where, r.verdict.cause)),
         "by_gateway": _group(ok, lambda r: (r.turn.gateway or "?",)),
@@ -97,6 +101,16 @@ def summarize(rows: list[Row], *, prices: PriceTable | None = None, include_turn
     if include_turns:
         summary["rows"] = [r.to_dict() for r in rows]
     return summary
+
+
+def _priced_by(summary: dict[str, Any]) -> str:
+    table = f"list prices checked {summary['prices_checked']}"
+    by = summary["priced_by"]
+    if "gateway" not in by:
+        return f"at {table}"
+    if "table" not in by:
+        return "at the gateway's prices"
+    return f"at the gateway's prices, or {table} where it gave none"
 
 
 def render_text(summary: dict[str, Any]) -> str:
@@ -113,7 +127,7 @@ def render_text(summary: dict[str, Any]) -> str:
         out.append(f"{summary['errors']} provider error(s) excluded")
     lost = f"tokens that could have been read and were not: {summary['lost_tokens']:,}"
     if summary["lost_usd"] is not None:
-        lost += f" (at least ${summary['lost_usd']:.4f} at list prices checked {summary['prices_checked']})"
+        lost += f" (at least ${summary['lost_usd']:.4f} {_priced_by(summary)})"
     out.append(lost)
 
     out.append("")

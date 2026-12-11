@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import sqlite3
 import stat
 import sys
 import time
@@ -11,7 +12,8 @@ import time
 import pytest
 
 from cachehop.attribute import Turn
-from cachehop.ledger import Ledger
+from cachehop.ledger import SCHEMA_VERSION, Ledger
+from cachehop.pricing import Price
 from cachehop.tracker import Tracker
 from cachehop.usage import parse_usage
 from tests.builders import A1, U1, anthropic_body, anthropic_usage, chat_body, make_turn
@@ -158,3 +160,34 @@ def test_prune_removes_rows_that_only_hold_client_usage(tmp_path):
         ledger.record_client_usage("orphan", parse_usage("chat", {"prompt_tokens": 5}))
         assert ledger.prune(before=time.time() + 1) == 1
         assert ledger.stats()["calls"] == 0
+
+
+def test_the_gateway_price_round_trips(tmp_path):
+    turn = _conversation("priced", 1)[0]
+    turn.price = Price("claude-sonnet-5-5", "gateway", 3.0, 0.3, {"5m": 3.75})
+    with Ledger(str(tmp_path / "ledger.db")) as ledger:
+        ledger.record(turn)
+        assert ledger.turns()[0].price == turn.price
+
+
+def test_a_ledger_from_before_prices_is_upgraded_in_place(tmp_path):
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.executescript(
+        """
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO meta VALUES ('schema', '1');
+        CREATE TABLE calls (call_id TEXT PRIMARY KEY, t REAL, session TEXT, gateway TEXT, provider_kind TEXT,
+          client_prompt TEXT, provider_prompt TEXT, provider_usage TEXT, client_usage TEXT, status INTEGER,
+          error TEXT, attempts INTEGER NOT NULL DEFAULT 0, recorded_at REAL NOT NULL);
+        """
+    )
+    db.close()
+    turn = _conversation("upgraded", 1)[0]
+    turn.price = Price("claude-sonnet-5-5", "gateway", 3.0, 0.3)
+    with Ledger(str(path)) as ledger:
+        ledger.record(turn)
+        assert ledger.turns()[0].price == turn.price
+        assert ledger._db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0] == str(SCHEMA_VERSION)
+    with Ledger(str(path)) as again:  # opening it again changes nothing
+        assert again.turns()[0].price == turn.price

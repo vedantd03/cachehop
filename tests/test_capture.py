@@ -150,3 +150,12 @@ def test_paired_logs_stay_aligned_after_a_bad_line(tmp_path):
     turns = load_pairs(str(client), str(provider), problems=problems)
     assert len(turns) == 2 and len(problems) == 1
     assert turns[1].provider is not None and turns[1].provider.prompt.model == "served-by-line-3"
+
+
+def test_a_record_may_carry_the_gateway_price():
+    priced = {**_record([U1], {"input_tokens": 10}, 0.0), "price": {"input": 3, "cache_read": 0.3}}
+    turn = turns_from_records([priced])[0]
+    assert turn.price is not None and (turn.price.input, turn.price.cache_read) == (3.0, 0.3)
+    assert turn.price.match == "claude-sonnet-5-5"
+    with pytest.raises(ValueError, match="USD per million"):
+        turns_from_records([{**priced, "price": {"input": 3}}])

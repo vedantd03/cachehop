@@ -358,3 +358,44 @@ def test_a_late_failure_does_not_replace_a_success(make_plugin):
 
 def test_bedrock_invoke_is_bedrock(make_plugin):
     assert provider_kind("bedrock", "anthropic") == "bedrock"
+
+
+def _billed(call_id: str, usage: dict, model_info: dict | None) -> dict[str, Any]:
+    """Success kwargs carrying LiteLLM's standard logging payload, with its model map entry for the deployment."""
+    kwargs = _kwargs(call_id, chat_body([U1]), anthropic_body([U1]), usage=usage)
+    value = None if model_info is None else {"key": "claude-sonnet-5-5", "output_cost_per_token": 1.5e-5, **model_info}
+    kwargs["standard_logging_object"] = {
+        "model": "claude-sonnet-5-5",
+        "model_map_information": {"model_map_key": "claude-sonnet-5-5", "model_map_value": value},
+    }
+    return kwargs
+
+
+def test_records_the_price_litellm_bills_each_call_at(make_plugin):
+    plugin = make_plugin()
+    billed = {
+        "input_cost_per_token": 3e-6,
+        "cache_read_input_token_cost": 3e-7,
+        "cache_creation_input_token_cost": 3.75e-6,
+        "cache_creation_input_token_cost_above_1hr": 6e-6,
+        "input_cost_per_token_above_200k_tokens": 6e-6,
+        "cache_read_input_token_cost_above_200k_tokens": 6e-7,
+    }
+    calls = {
+        "small": ({"input_tokens": 1_000}, billed),
+        "large": ({"input_tokens": 250_000}, billed),
+        "unpriced": ({"input_tokens": 1_000}, None),
+        "no-read-price": ({"input_tokens": 1_000}, {"input_cost_per_token": 3e-6}),
+    }
+    for call_id, (usage, model_info) in calls.items():
+        kwargs = _billed(call_id, usage, model_info)
+        asyncio.run(plugin.async_log_success_event(kwargs, None, START, None))
+    plugin.flush()
+    prices = {t.id: t.price for t in plugin.ledger.turns()}
+    small, large = prices["small"], prices["large"]
+    assert small is not None and large is not None
+    assert (small.match, small.source) == ("claude-sonnet-5-5", "gateway")
+    assert (small.input, small.cache_read) == pytest.approx((3.0, 0.3))
+    assert small.cache_write == pytest.approx({"5m": 3.75, "1h": 6.0})
+    assert (large.input, large.cache_read) == pytest.approx((6.0, 0.6))  # the tier above 200K prompt tokens
+    assert prices["unpriced"] is None and prices["no-read-price"] is None

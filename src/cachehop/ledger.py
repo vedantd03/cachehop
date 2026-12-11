@@ -12,6 +12,7 @@ Nothing here stores prompt text, unless the ledger is opened with `store_bodies=
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -23,12 +24,13 @@ from types import TracebackType
 from typing import Any
 
 from cachehop.attribute import Side, Turn
+from cachehop.pricing import Price
 from cachehop.prompt import Block, Prompt, digest
 from cachehop.usage import Usage
 
 __all__ = ["SCHEMA_VERSION", "Ledger"]
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: calls.price
 _RUN_LENGTH = 32
 _CHUNK = 500  # ids per SELECT, well under SQLite's variable limit
 
@@ -66,7 +68,8 @@ CREATE TABLE IF NOT EXISTS calls (
   status INTEGER,
   error TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
-  recorded_at REAL NOT NULL
+  recorded_at REAL NOT NULL,
+  price TEXT
 );
 CREATE INDEX IF NOT EXISTS calls_by_time ON calls (t);
 CREATE TABLE IF NOT EXISTS bodies (
@@ -98,7 +101,15 @@ class Ledger:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.executescript(_SCHEMA)
-        self._db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
+        self._upgrade()
+        self._db.execute("INSERT OR REPLACE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
+
+    def _upgrade(self) -> None:
+        """Bring a ledger from an earlier version up to this one, in place."""
+        columns = {row[1] for row in self._db.execute("PRAGMA table_info(calls)")}
+        if "price" not in columns:
+            with contextlib.suppress(sqlite3.OperationalError):  # another worker added it first
+                self._db.execute("ALTER TABLE calls ADD COLUMN price TEXT")
 
     # ------------------------------------------------------------------------------------------ lifecycle
     def close(self) -> None:
@@ -124,15 +135,16 @@ class Ledger:
             cur.execute(
                 """
                 INSERT INTO calls (call_id, t, session, gateway, provider_kind, client_prompt, provider_prompt,
-                                   provider_usage, client_usage, status, error, attempts, recorded_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                   provider_usage, client_usage, status, error, attempts, recorded_at, price)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (call_id) DO UPDATE SET
                   t = excluded.t, session = excluded.session, gateway = excluded.gateway,
                   provider_kind = excluded.provider_kind, client_prompt = excluded.client_prompt,
                   provider_prompt = excluded.provider_prompt, provider_usage = excluded.provider_usage,
                   client_usage = COALESCE(excluded.client_usage, calls.client_usage),
                   status = excluded.status, error = excluded.error,
-                  attempts = MAX(calls.attempts, excluded.attempts), recorded_at = excluded.recorded_at
+                  attempts = MAX(calls.attempts, excluded.attempts), recorded_at = excluded.recorded_at,
+                  price = COALESCE(excluded.price, calls.price)
                 WHERE NOT (COALESCE(calls.status, 0) BETWEEN 200 AND 399
                            AND COALESCE(excluded.status, 0) NOT BETWEEN 200 AND 399)
                 """,
@@ -150,6 +162,7 @@ class Ledger:
                     turn.error,
                     attempts,
                     time.time(),
+                    _encode_price(turn.price),
                 ),
             )
 
@@ -211,7 +224,7 @@ class Ledger:
         attribute every turn and filter the results, as `cachehop report --since` does."""
         query = (
             "SELECT call_id, t, session, gateway, provider_kind, client_prompt, provider_prompt, provider_usage, "
-            "client_usage, status, error FROM calls WHERE client_prompt IS NOT NULL"
+            "client_usage, status, error, price FROM calls WHERE client_prompt IS NOT NULL"
         )
         args: list[Any] = []
         if since is not None:
@@ -287,6 +300,20 @@ def _decode_usage(encoded: str | None) -> Usage | None:
     return None if not encoded else Usage(**json.loads(encoded))
 
 
+def _encode_price(price: Price | None) -> str | None:
+    if price is None:
+        return None
+    return json.dumps({"match": price.match, "input": price.input, "cache_read": price.cache_read,
+                       "cache_write": price.cache_write}, separators=(",", ":"))  # fmt: skip
+
+
+def _decode_price(encoded: str | None) -> Price | None:
+    if not encoded:
+        return None
+    data = json.loads(encoded)
+    return Price(data["match"], "gateway", data["input"], data["cache_read"], data.get("cache_write") or {})
+
+
 def _ids(text: str) -> Iterator[int]:
     return (int(x) for x in text.split(",") if x)
 
@@ -329,9 +356,8 @@ class _PromptLoader:
 
 
 def _turn_from_row(row: tuple[Any, ...], loader: _PromptLoader) -> Turn:
-    call_id, t, session, gateway, kind, client_prompt, provider_prompt, provider_usage, client_usage, status, error = (
-        row
-    )
+    (call_id, t, session, gateway, kind, client_prompt, provider_prompt, provider_usage, client_usage, status, error,
+     price) = row  # fmt: skip
     provider = Side(loader.load(provider_prompt), _decode_usage(provider_usage)) if provider_prompt else None
     return Turn(
         id=call_id,
@@ -343,4 +369,5 @@ def _turn_from_row(row: tuple[Any, ...], loader: _PromptLoader) -> Turn:
         session=session or "default",
         status=status,
         error=error or "",
+        price=_decode_price(price),
     )

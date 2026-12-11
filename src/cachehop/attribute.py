@@ -37,6 +37,7 @@ from typing import Any
 from cachehop.causes import CAUSES, Where
 from cachehop.diff import Divergence, describe, first_divergence
 from cachehop.integrity import Flag, check
+from cachehop.pricing import Price
 from cachehop.prompt import Prompt
 from cachehop.providers import (
     ANTHROPIC_LOOKBACK_BLOCKS,
@@ -76,6 +77,7 @@ class Turn:
     integrity_usage: Usage | None = None  # provider usage good only for integrity checks (a fake provider's)
     status: int | None = None  # provider HTTP status: a failed request caches nothing and is not a turn to compare
     error: str = ""
+    price: Price | None = None  # what the gateway bills this call at, when it says; else the price table's is used
 
 
 @dataclass(slots=True)

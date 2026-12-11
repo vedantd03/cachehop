@@ -77,7 +77,7 @@ def _parser() -> argparse.ArgumentParser:
     causes.add_argument("--markdown", action="store_true", help="print the catalogue as Markdown tables")
     causes.set_defaults(run=_causes)
 
-    prices = sub.add_parser("prices", help="the price table, or the price used for some models")
+    prices = sub.add_parser("prices", help="the fallback price table, or its price for some models")
     prices.add_argument("models", nargs="*", help="model names to look up")
     prices.add_argument("--kind", default="", help="provider kind (anthropic, openai, gemini)")
     prices.add_argument("--prices", help="a price table to use instead of the bundled one")
@@ -94,7 +94,10 @@ def _parser() -> argparse.ArgumentParser:
 def _output_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--turns", action="store_true", help="list every turn")
     p.add_argument("--json", action="store_true", help="print JSON")
-    p.add_argument("--prices", help="a price table to use instead of the bundled one ($CACHEHOP_PRICES)")
+    p.add_argument(
+        "--prices",
+        help="a price table for calls the gateway did not price, instead of the bundled one ($CACHEHOP_PRICES)",
+    )
 
 
 # ---------------------------------------------------------------------------------------------- commands

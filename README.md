@@ -70,7 +70,7 @@ cachehop prune --older-than 30d # keep the ledger small
 | --- | --- | --- |
 | `CACHEHOP_DB` | `cachehop.db` in LiteLLM's working directory | Where the ledger is written. Every worker can share one file. |
 | `CACHEHOP_STORE_BODIES` | unset | `1` also stores raw request bodies, for debugging. This stores prompt text. |
-| `CACHEHOP_PRICES` | bundled table | A price table to use when reporting. |
+| `CACHEHOP_PRICES` | bundled list prices | A price table for calls the gateway did not price. |
 
 To use the LiteLLM SDK without the proxy, register an instance:
 
@@ -89,6 +89,8 @@ What the plugin records:
 - **Both usages:** what the provider reported, and what LiteLLM told the client. On streamed calls the provider's usage
   is LiteLLM's own computation, so the usage checks on them are weaker.
 - **Failures and retries:** the HTTP status and the exception's type (never its message), and the number of attempts.
+- **Prices:** the price LiteLLM bills each call at, custom pricing from your config included, so costs match your
+  bill. A model LiteLLM cannot price falls back to cachehop's bundled list prices.
 
 Recording never changes a response: every hook is wrapped, and a failure is logged once and then skipped. The request
 waits only for a snapshot of the provider body, 0.012 ms at 2K prompt tokens and 0.41 ms at 100K. Parsing and ledger
@@ -144,6 +146,7 @@ Each line of a capture holds one call, in any order (calls are sorted by time):
 | `response` | no | Instead of `usage`: the response body, or its server-sent events as text. |
 | `model` | no | The model that served the request, when the body and path name another (a router rewrote it). |
 | `status`, `error` | no | The provider's HTTP status, and an error type. A failed call caches nothing. |
+| `price` | no | The gateway's price for the call: `{"input", "cache_read", "cache_write"}` in USD per million tokens. Without it, the bundled list prices are used. |
 | `simulated_usage` | no | `true` when the provider's usage is a test double's: it is then used for usage checks only. |
 
 With one log per side, `--pair` matches line *n* of one file with line *n* of the other. Each line is
@@ -175,7 +178,7 @@ Usage checks are reported alongside: `double_count`, `undercount`, `cached_dropp
 `write_dropped`, `ttl_split_dropped`, `client_view_differs`, `prompt_mismatch`.
 
 `cachehop causes` lists every cause and flag with what it means and what to do about it (`--markdown` for a table,
-`--json` for tools). `cachehop prices` shows the price table, or the price used for a model.
+`--json` for tools). `cachehop prices` shows the bundled list prices used when the gateway gives none.
 
 ## How it works
 
@@ -206,7 +209,9 @@ prefix was stable and the gateway's was not, the gateway broke the cache.
 - Routing and eviction at hosted providers cannot be observed, so `not_read` is always an inference.
 - The expected read is apportioned from character counts, so verdicts near a threshold can go either way.
 - Self-hosted engines often report no cached tokens; cachehop then gives structural verdicts only (`no_usage`).
-- Costs use first-party list prices and are a lower bound; a model the price table does not know gets no cost.
+- Costs use the gateway's price for each call when it gives one (the LiteLLM plugin records it), else first-party
+  list prices. Either way they are a lower bound: a missed prefix is usually written to the cache again, at a premium
+  not counted. A model with no price gets no cost.
 
 ## Privacy and security
 

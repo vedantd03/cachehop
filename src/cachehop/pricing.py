@@ -1,8 +1,10 @@
-"""What a cache miss cost in money, from a dated, versioned price table.
+"""What a cache miss cost in money.
 
-The bundled table (cachehop/data/prices.json) holds first-party list prices, each read from the provider's pricing page
-on the date in its `checked` field. A model the table does not know gets no cost rather than a guess. Point
-CACHEHOP_PRICES at a file with the same schema to use your own prices (a cloud platform's, or a negotiated contract's).
+The gateway's own price comes first: the LiteLLM plugin records the price LiteLLM bills each call at (its model map,
+with any custom pricing from the proxy config), and a capture record may carry a `price`. A call without one falls back
+to a dated price table. The bundled table (cachehop/data/prices.json) holds first-party list prices, each read from the
+provider's pricing page on the date in its `checked` field; point CACHEHOP_PRICES at a file with the same schema to use
+your own. A model neither knows gets no cost rather than a guess.
 
 A missed read is priced at the difference between the input price and the cache-read price. That is a lower bound: a
 missed prefix is usually written to the cache again, at a premium this does not count.

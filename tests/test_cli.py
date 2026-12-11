@@ -12,7 +12,9 @@ from cachehop import __version__
 from cachehop.causes import CAUSES, FLAG_DESCRIPTIONS
 from cachehop.cli import main
 from cachehop.demo import SCENARIOS, demo_turns
+from cachehop.importers import turns_from_records
 from cachehop.ledger import Ledger
+from cachehop.pricing import PriceTable
 from cachehop.report import attribute_turns, render_text, summarize
 from tests.builders import A1, U1, U2, anthropic_body, anthropic_usage, chat_body, make_turn
 
@@ -218,3 +220,36 @@ def test_report_skips_unreadable_lines_and_says_so(tmp_path, capsys):
 def test_since_explains_what_it_accepts(capsys):
     assert main(["report", "--capture", "unused.jsonl", "--since", "yesterday"]) == 2
     assert "not a time: 'yesterday'" in capsys.readouterr().err
+
+
+def _miss(session: str, price: dict | None) -> list[dict]:
+    """Two turns of one conversation: the second reads nothing it could have."""
+    first, second = [U1], [U1, A1, U2]
+    records = [
+        {"t": 0, "session": session, "client": {"path": "/v1/messages", "body": anthropic_body(first)},
+         "provider": {"path": "/v1/messages", "body": anthropic_body(first),
+                      "usage": {"input_tokens": 10, "cache_creation_input_tokens": 900}}},
+        {"t": 10, "session": session, "client": {"path": "/v1/messages", "body": anthropic_body(second)},
+         "provider": {"path": "/v1/messages", "body": anthropic_body(second),
+                      "usage": {"input_tokens": 930, "cache_read_input_tokens": 0}}},
+    ]  # fmt: skip
+    if price is not None:
+        for record in records:
+            record["price"] = price
+    return records
+
+
+def test_costs_use_the_gateway_price_and_fall_back_to_the_table():
+    table = PriceTable.load()
+    gateway_price = {"input": 10.0, "cache_read": 1.0}
+    rows = attribute_turns([turns_from_records(_miss("a", gateway_price))], table)
+    miss = rows[1]
+    assert miss.priced_by == "gateway" and miss.verdict.lost_tokens
+    assert miss.cost == pytest.approx(miss.verdict.lost_tokens * 9.0 / 1_000_000)
+    assert "at the gateway's prices)" in render_text(summarize(rows, prices=table))
+
+    rows += attribute_turns([turns_from_records(_miss("b", None))], table)
+    assert rows[3].priced_by == "table"
+    text = render_text(summarize(rows, prices=table))
+    assert "at the gateway's prices, or list prices checked 2026-11-16 where it gave none" in text
+    assert summarize(rows, prices=table)["priced_by"] == {"gateway": 1, "table": 1}

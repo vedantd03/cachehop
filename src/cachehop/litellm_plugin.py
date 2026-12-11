@@ -23,6 +23,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -35,6 +36,7 @@ from typing import Any
 from cachehop.attribute import Side, Turn
 from cachehop.formats import detect, parse
 from cachehop.ledger import Ledger
+from cachehop.pricing import Price
 from cachehop.tracker import session_of
 from cachehop.usage import Usage, parse_usage, sse_usage, usage_from_response
 
@@ -237,6 +239,7 @@ class CachehopCallback(_Base):  # type: ignore[misc]
             session=session_of(client_body, request.get("headers") or {}),
             status=status,
             error=error,
+            price=_gateway_price(kwargs, side.usage.total if side and side.usage else None),
         )
         attempts = pending.attempts if pending else 1
         self.ledger.record(turn, attempts=attempts)
@@ -414,6 +417,46 @@ def _as_dict(obj: Any) -> Any:
         if data is not None:
             return data if isinstance(data, dict) else _loads(data)
     return None
+
+
+_PER_MILLION = 1_000_000
+_WRITE_PRICES = (("5m", "cache_creation_input_token_cost"), ("1h", "cache_creation_input_token_cost_above_1hr"))
+
+
+def _gateway_price(kwargs: dict[str, Any], prompt_tokens: int | None) -> Price | None:
+    """The price LiteLLM bills this call at: its model map entry for the deployment, custom pricing from the proxy
+    config included, at the tier this prompt's size falls in. None when LiteLLM has no price for the model, or no
+    cache-read price to compare with."""
+    logged = kwargs.get("standard_logging_object")
+    if not isinstance(logged, dict):
+        return None
+    info = (logged.get("model_map_information") or {}).get("model_map_value")
+    if not isinstance(info, dict):
+        return None
+    input_cost = _tiered(info, "input_cost_per_token", prompt_tokens)
+    read_cost = _tiered(info, "cache_read_input_token_cost", prompt_tokens)
+    if input_cost is None or read_cost is None:
+        return None
+    writes = {ttl: cost * _PER_MILLION for ttl, key in _WRITE_PRICES if (cost := _tiered(info, key, prompt_tokens))}
+    model = str(info.get("key") or logged.get("model") or "")
+    return Price(model, "gateway", input_cost * _PER_MILLION, read_cost * _PER_MILLION, writes)
+
+
+def _tiered(info: dict[str, Any], key: str, prompt_tokens: int | None) -> float | None:
+    """`key`'s price, or its `<key>_above_<N>k_tokens` tier for the largest N this prompt exceeds."""
+    price = _number(info.get(key))
+    if prompt_tokens is None:
+        return price
+    tiers = [(int(m.group(1)), k) for k in info if (m := re.fullmatch(re.escape(key) + r"_above_(\d+)k_tokens", k))]
+    for threshold, tier_key in sorted(tiers, reverse=True):
+        tier_price = _number(info.get(tier_key))
+        if prompt_tokens > threshold * 1000 and tier_price is not None:
+            return tier_price
+    return price
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _gateway_name() -> str:

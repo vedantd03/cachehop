@@ -6,7 +6,9 @@ The capture format is JSON Lines, one call per line (see the README):
      "client":   {"path": "/v1/chat/completions", "body": {...}, "headers": {...}, "usage": {...}},
      "provider": {"path": "/v1/messages", "body": {...}, "usage": {...}, "status": 200}}
 
-A side may name the `model` that served it when its body and path name another (a router rewrote it). Each side's
+A side may name the `model` that served it when its body and path name another (a router rewrote it). A record may
+carry the gateway's `price` for the call, {"input", "cache_read", "cache_write"} in USD per million tokens; without it,
+the price table's is used. Each side's
 usage is given in that side's own wire format, either as `usage` or inside `response` (a response body or
 its server-sent events). Headers are read for the session id only and are never kept.
 
@@ -22,6 +24,7 @@ from typing import Any
 
 from cachehop.attribute import Side, Turn
 from cachehop.formats import detect, parse
+from cachehop.pricing import Price
 from cachehop.tracker import session_key, session_of
 from cachehop.usage import Usage, parse_usage, sse_usage, usage_from_response
 
@@ -116,7 +119,22 @@ def _turn(record: Mapping[str, Any], n: int, gateway: str, provider_kind: str, n
     provider = record.get("provider")
     if isinstance(provider, Mapping) and isinstance(provider.get("body"), (dict, str)):
         _attach_provider(turn, provider, kind)
+    if record.get("price") is not None:
+        model = turn.provider.prompt.model if turn.provider else client_prompt.model
+        turn.price = _price(record["price"], model)
     return turn
+
+
+def _price(value: Any, model: str) -> Price:
+    """The gateway's price for a call, in USD per million tokens: {"input", "cache_read", "cache_write"?}."""
+    try:
+        writes = value.get("cache_write") or {}
+        return Price(
+            model, "gateway", float(value["input"]), float(value["cache_read"]),
+            {str(ttl): float(cost) for ttl, cost in writes.items()},
+        )  # fmt: skip
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ValueError('"price" needs "input" and "cache_read", in USD per million tokens') from None
 
 
 def _attach_provider(turn: Turn, provider: Mapping[str, Any], kind: str) -> None:
