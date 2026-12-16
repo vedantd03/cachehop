@@ -42,7 +42,16 @@ classifiers = [
 # The core has no runtime dependencies, so it installs into a LiteLLM environment without conflicts.
 dependencies = []
 
-[project.optional-dependencies]
+[project.urls]
+Homepage = "https://github.com/vedantd03/cachehop"
+Repository = "https://github.com/vedantd03/cachehop"
+Issues = "https://github.com/vedantd03/cachehop/issues"
+Changelog = "https://github.com/vedantd03/cachehop/releases"
+
+[project.scripts]
+cachehop = "cachehop.cli:main"
+
+[dependency-groups]
 dev = [
   "build>=1.2",
   "mypy>=1.13",
@@ -51,14 +60,6 @@ dev = [
   "ruff>=0.8",
   "twine>=6.0",
 ]
-
-[project.urls]
-Homepage = "https://github.com/vedantd03/cachehop"
-Repository = "https://github.com/vedantd03/cachehop"
-Issues = "https://github.com/vedantd03/cachehop/issues"
-
-[project.scripts]
-cachehop = "cachehop.cli:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "cachehop.__version__" }
@@ -72,7 +73,7 @@ cachehop = ["py.typed", "data/*.json"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-src = ["src", "tests", "tools"]
+src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = [

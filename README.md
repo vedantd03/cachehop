@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/vedantd03/cachehop/actions/workflows/ci.yml/badge.svg)](https://github.com/vedantd03/cachehop/actions/workflows/ci.yml)
 ![Python 3.11–3.15](https://img.shields.io/badge/python-3.11%E2%80%933.15-blue)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/vedantd03/cachehop/blob/main/LICENSE)
 
 **Find which hop broke your prompt cache: the client, the gateway, or the provider.**
 
@@ -95,7 +95,7 @@ What the plugin records:
 Recording never changes a response: every hook is wrapped, and a failure is logged once and then skipped. The request
 waits only for a snapshot of the provider body, 0.012 ms at 2K prompt tokens and 0.41 ms at 100K. Parsing and ledger
 writes happen on a writer thread after the response, about 30 ms of CPU for a 100K-token request. The raw numbers are
-in `benchmarks/`; `python tools/bench_plugin.py` measures them on your machine.
+in `benchmarks/`; `python benchmarks/bench_plugin.py` measures them on your machine.
 
 Verdicts are computed when you ask for a report, so a conversation whose turns land in different LiteLLM workers is
 still paired correctly.
@@ -182,14 +182,16 @@ Usage checks are reported alongside: `double_count`, `undercount`, `cached_dropp
 
 ## How it works
 
-```mermaid
-flowchart LR
-    C[client] -->|client body| G[gateway]
-    G -->|provider body| P[provider]
-    P -->|provider usage| G
-    G -->|usage told to client| C
-    G -.->|both bodies, both usages| L[(ledger: hashes, sizes, counts)]
-    L --> R[report: pair turns, find the first divergence on each side, attribute]
+```text
+client --- client body --> gateway --- provider body --> provider
+client <-- its usage ----- gateway <-- provider usage -- provider
+                              |
+                              |  both bodies, both usages
+                              v
+               ledger: hashes, sizes, token counts
+                              |
+                              v
+  report: pair turns, find the first change on each side, attribute
 ```
 
 Each request is parsed into the blocks the provider renders, in order, and every block is hashed four ways (as sent,
@@ -236,7 +238,7 @@ public issue.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e . --group dev    # pip 25.1 or later
 pytest && ruff check . && ruff format --check . && mypy
 e2e/litellm/run.sh              # the plugin inside a real LiteLLM, in a container (Apple's container or Docker)
 ```
@@ -247,4 +249,4 @@ turn against `tests/fixtures/known_answers.json`.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](https://github.com/vedantd03/cachehop/blob/main/LICENSE).

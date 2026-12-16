@@ -1,6 +1,6 @@
 """Time what the LiteLLM plugin adds to a request, at two prompt sizes, without LiteLLM.
 
-    python tools/bench_plugin.py [--rounds 200] [--json OUT.json]
+    python benchmarks/bench_plugin.py [--rounds 200] [--json OUT.json]
 
 Each round is one turn of a growing coding-agent conversation (a new one every 10 turns), driven through the
 plugin's hooks with LiteLLM-shaped kwargs and recorded into a fresh ledger. Three costs are timed separately:
