@@ -307,7 +307,7 @@ class CachehopCallback(_Base):  # type: ignore[misc]
         horizon = time.monotonic() - self.pending_ttl
         while self._pending:
             oldest = next(iter(self._pending.values()))
-            if oldest.since >= horizon and len(self._pending) < self.max_pending:
+            if oldest.since > horizon and len(self._pending) < self.max_pending:
                 break
             self._pending.popitem(last=False)
 

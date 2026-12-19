@@ -229,11 +229,13 @@ def test_sdk_use_without_the_proxy(make_plugin):
     assert client.fmt == "chat" and client.section("tools")
 
 
-def test_pending_bodies_are_bounded_by_age_and_count(make_plugin):
+def test_pending_bodies_are_bounded_by_age_and_count(make_plugin, monkeypatch):
+    monkeypatch.setattr("time.monotonic", lambda: 1000.0)  # a clock that has not ticked, as on Windows
     plugin = make_plugin(pending_ttl=0.0)
     plugin.log_pre_api_call("m", [], _kwargs("old", chat_body([U1]), anthropic_body([U1])))
     plugin.log_pre_api_call("m", [], _kwargs("new", chat_body([U1]), anthropic_body([U1])))
     assert list(plugin._pending) == ["new"]
+    monkeypatch.undo()
     plugin = make_plugin(max_pending=2)
     for i in range(5):
         plugin.log_pre_api_call("m", [], _kwargs(f"c{i}", chat_body([U1]), anthropic_body([U1])))
